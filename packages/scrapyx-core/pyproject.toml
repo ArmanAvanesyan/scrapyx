@@ -1,8 +1,10 @@
 [project]
 name = "scrapyx-core"
-version = "0.2.2"
+version = "0.3.0"
 description = "Shared Scrapy base spider + typed service configuration registry"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "ArmanAvanesyan" }]
 dependencies = [
@@ -15,8 +17,13 @@ dependencies = [
 webhook = ["httpx>=0.27.0", "tenacity>=8.2.0"]
 completion = ["faststream[rabbit,redis]>=0.6.2", "redis>=5.0.4"]
 
+[project.urls]
+Repository = "https://github.com/ArmanAvanesyan/scrapyx"
+Issues = "https://github.com/ArmanAvanesyan/scrapyx/issues"
+Changelog = "https://github.com/ArmanAvanesyan/scrapyx/blob/main/CHANGELOG.md"
+
 [build-system]
-requires = ["hatchling>=1.21.1"]
+requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
 
 [dependency-groups]

@@ -1,30 +1,41 @@
 [project]
 name = "scrapyx-pkgs"
-version = "0.2.2"
+version = "0.3.0"
 description = "ScrapyX package suite - installs scrapyx-core and scrapyx-mw by default"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "ArmanAvanesyan" }]
 
 # Default: install all components
 dependencies = [
-    "scrapyx-core>=0.2.2,<0.3",
-    "scrapyx-mw>=0.2.2,<0.3",
+    "scrapyx-core>=0.3.0,<0.4",
+    "scrapyx-mw>=0.3.0,<0.4",
 ]
 
 # Legacy aliases remain additive; install individual distributions for selective use.
 [project.optional-dependencies]
-core = ["scrapyx-core>=0.2.2,<0.3"]
-mw = ["scrapyx-mw>=0.2.2,<0.3"]
+core = ["scrapyx-core>=0.3.0,<0.4"]
+mw = ["scrapyx-mw>=0.3.0,<0.4"]
 minimal = []  # Compatibility alias; base requirements still install both components
-webhook = ["scrapyx-core[webhook]>=0.2.2,<0.3"]
-completion = ["scrapyx-core[completion]>=0.2.2,<0.3"]
-curl-cffi = ["scrapyx-mw[curl-cffi]>=0.2.2,<0.3"]
+webhook = ["scrapyx-core[webhook]>=0.3.0,<0.4"]
+completion = ["scrapyx-core[completion]>=0.3.0,<0.4"]
+curl-cffi = ["scrapyx-mw[curl-cffi]>=0.3.0,<0.4"]
+
+[project.urls]
+Repository = "https://github.com/ArmanAvanesyan/scrapyx"
+Issues = "https://github.com/ArmanAvanesyan/scrapyx/issues"
+Changelog = "https://github.com/ArmanAvanesyan/scrapyx/blob/main/CHANGELOG.md"
 
 [build-system]
-requires = ["hatchling>=1.21.1"]
+requires = ["hatchling>=1.27.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/scrapyx"]
 
+# Resolve sibling projects locally while preparing coordinated releases.
+[tool.uv.sources]
+scrapyx-core = { path = "../scrapyx-core" }
+scrapyx-mw = { path = "../scrapyx-mw" }

@@ -18,7 +18,7 @@ Implementations are imported from `scrapyx_core` and `scrapyx_mw`. The regular
 it does not alias or merge the component import packages.
 
 The component and umbrella manifests are the version source of truth and are
-released together. The umbrella constrains components to the same 0.2 series.
+released together. The umbrella constrains components to the same 0.3 series.
 
 Build from the repository root with:
 
@@ -26,5 +26,6 @@ Build from the repository root with:
 python -m build packages/scrapyx --outdir dist-ci
 ```
 
-No license has yet been declared in the repository. A license decision is
-required before a new public release.
+## License
+
+MIT. See the LICENSE file included with this distribution.

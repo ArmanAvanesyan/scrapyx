@@ -63,3 +63,7 @@ not a durable outbox or exactly-once delivery system.
 Versions come from installed distribution metadata and the package ships
 `py.typed`. Pyright standard mode, Mypy and owned configuration/spider/lifecycle
 tests run in CI; optional lifecycle tests use fake brokers and HTTP transports.
+
+## License
+
+MIT. See the LICENSE file included with this distribution.

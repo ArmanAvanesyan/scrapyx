@@ -1269,16 +1269,12 @@ wheels = [
 
 [[package]]
 name = "scrapyx-core"
-version = "0.2.2"
-source = { registry = "https://pypi.org/simple" }
+version = "0.3.0"
+source = { directory = "../scrapyx-core" }
 dependencies = [
     { name = "itemloaders" },
     { name = "pydantic" },
     { name = "scrapy" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/20/11/6f7aa1429bcfd367b6ac4756d2b46c73079e872a7444f1bb550e446c4e18/scrapyx_core-0.2.2.tar.gz", hash = "sha256:94b695efbc782c7c42768048a630c29f85f30fd67729e1c91d33de73572aafb7", size = 119272, upload-time = "2026-02-09T07:24:15.574Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/9e/81/a460ea2b645ca42215a5c0a029b43465f7e4c5e7fc40033ccf16211e76d5/scrapyx_core-0.2.2-py3-none-any.whl", hash = "sha256:9b2edc7fd7a7d746598cc2dc3c418e9e0032bead2bc2f757c092235ba3a2409a", size = 11148, upload-time = "2026-02-09T07:24:07.007Z" },
 ]
 
 [package.optional-dependencies]
@@ -1291,17 +1287,39 @@ webhook = [
     { name = "tenacity" },
 ]
 
+[package.metadata]
+requires-dist = [
+    { name = "faststream", extras = ["rabbit", "redis"], marker = "extra == 'completion'", specifier = ">=0.6.2" },
+    { name = "httpx", marker = "extra == 'webhook'", specifier = ">=0.27.0" },
+    { name = "itemloaders", specifier = ">=1.0" },
+    { name = "pydantic", specifier = ">=2.6" },
+    { name = "redis", marker = "extra == 'completion'", specifier = ">=5.0.4" },
+    { name = "scrapy", specifier = ">=2.9,<3" },
+    { name = "tenacity", marker = "extra == 'webhook'", specifier = ">=8.2.0" },
+]
+provides-extras = ["webhook", "completion"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "bandit", extras = ["toml"], specifier = ">=1.7" },
+    { name = "build", specifier = ">=1.2" },
+    { name = "mypy", specifier = ">=1.10" },
+    { name = "pyright", specifier = ">=1.1" },
+    { name = "pytest", specifier = ">=8.2" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+    { name = "pytest-cov", specifier = ">=5" },
+    { name = "ruff", specifier = ">=0.6.9" },
+    { name = "twine", specifier = ">=6" },
+    { name = "types-python-dateutil" },
+]
+
 [[package]]
 name = "scrapyx-mw"
-version = "0.2.2"
-source = { registry = "https://pypi.org/simple" }
+version = "0.3.0"
+source = { directory = "../scrapyx-mw" }
 dependencies = [
     { name = "scrapy" },
     { name = "twisted" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/69/c8/38db4afa697f4ec9b44a4c01090877632ebc0d1ee448b241f507a0bac026/scrapyx_mw-0.2.2.tar.gz", hash = "sha256:c79389da7e28a5743e491c8f6ef5036ef82e215d0de3148860ba94bbe4931995", size = 116063, upload-time = "2026-02-09T07:24:17.103Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/a5/bb/5aeff641adc76721a415a0694aab28019cf7c84b8962ccd872059feef450/scrapyx_mw-0.2.2-py3-none-any.whl", hash = "sha256:82080500680d2a6e53768091d05e0a41170331821f120b910fa3233a62829646", size = 42004, upload-time = "2026-02-09T07:24:08.417Z" },
 ]
 
 [package.optional-dependencies]
@@ -1309,9 +1327,35 @@ curl-cffi = [
     { name = "curl-cffi" },
 ]
 
+[package.metadata]
+requires-dist = [
+    { name = "bandit", extras = ["toml"], marker = "extra == 'dev'", specifier = ">=1.7" },
+    { name = "curl-cffi", marker = "extra == 'curl-cffi'" },
+    { name = "pyright", marker = "extra == 'dev'", specifier = ">=1.1" },
+    { name = "pytest", marker = "extra == 'dev'", specifier = ">=8.2" },
+    { name = "pytest-asyncio", marker = "extra == 'dev'", specifier = ">=0.24" },
+    { name = "pytest-cov", marker = "extra == 'dev'", specifier = ">=5.0" },
+    { name = "pytest-twisted", marker = "extra == 'dev'", specifier = ">=1.14" },
+    { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6.9" },
+    { name = "scrapy", specifier = ">=2.11.1,<3" },
+    { name = "twisted", specifier = ">=23.10" },
+]
+provides-extras = ["curl-cffi", "dev"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "bandit", extras = ["toml"], specifier = ">=1.7" },
+    { name = "pyright", specifier = ">=1.1" },
+    { name = "pytest", specifier = ">=8.2" },
+    { name = "pytest-asyncio", specifier = ">=0.24" },
+    { name = "pytest-cov", specifier = ">=5.0" },
+    { name = "pytest-twisted", specifier = ">=1.14" },
+    { name = "ruff", specifier = ">=0.6.9" },
+]
+
 [[package]]
 name = "scrapyx-pkgs"
-version = "0.2.2"
+version = "0.3.0"
 source = { editable = "." }
 dependencies = [
     { name = "scrapyx-core" },
@@ -1337,13 +1381,13 @@ webhook = [
 
 [package.metadata]
 requires-dist = [
-    { name = "scrapyx-core", specifier = ">=0.2.2,<0.3" },
-    { name = "scrapyx-core", marker = "extra == 'core'", specifier = ">=0.2.2,<0.3" },
-    { name = "scrapyx-core", extras = ["completion"], marker = "extra == 'completion'", specifier = ">=0.2.2,<0.3" },
-    { name = "scrapyx-core", extras = ["webhook"], marker = "extra == 'webhook'", specifier = ">=0.2.2,<0.3" },
-    { name = "scrapyx-mw", specifier = ">=0.2.2,<0.3" },
-    { name = "scrapyx-mw", marker = "extra == 'mw'", specifier = ">=0.2.2,<0.3" },
-    { name = "scrapyx-mw", extras = ["curl-cffi"], marker = "extra == 'curl-cffi'", specifier = ">=0.2.2,<0.3" },
+    { name = "scrapyx-core", directory = "../scrapyx-core" },
+    { name = "scrapyx-core", marker = "extra == 'core'", directory = "../scrapyx-core" },
+    { name = "scrapyx-core", extras = ["completion"], marker = "extra == 'completion'", directory = "../scrapyx-core" },
+    { name = "scrapyx-core", extras = ["webhook"], marker = "extra == 'webhook'", directory = "../scrapyx-core" },
+    { name = "scrapyx-mw", directory = "../scrapyx-mw" },
+    { name = "scrapyx-mw", marker = "extra == 'mw'", directory = "../scrapyx-mw" },
+    { name = "scrapyx-mw", extras = ["curl-cffi"], marker = "extra == 'curl-cffi'", directory = "../scrapyx-mw" },
 ]
 provides-extras = ["core", "mw", "minimal", "webhook", "completion", "curl-cffi"]
 

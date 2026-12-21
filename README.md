@@ -29,7 +29,8 @@ The umbrella also forwards `webhook`, `completion` and `curl-cffi` extras.
 
 Each component's `pyproject.toml` is its authoritative version. Installed
 `__version__` values come from distribution metadata; all three are released
-together at 0.2.2. Umbrella requirements stay within the 0.2 component series.
+together at 0.3.0. The umbrella requires both components in the 0.3 series.
+See the [upgrade notes](CHANGELOG.md) before updating from 0.2.x.
 
 ## Local development and verification
 
@@ -66,6 +67,4 @@ your application while developing; avoid logging API keys or request payloads.
 
 ## License
 
-This repository currently contains no license grant or license metadata.
-The owner must choose and add license terms before a new public distribution
-is published; no license is inferred from existing package metadata.
+[MIT](LICENSE).

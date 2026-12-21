@@ -56,7 +56,7 @@ def get_git_tag_version() -> str | None:
 def main() -> int:
     version = get_git_tag_version()
     if not version:
-        print("Expected an exact release tag such as v0.2.2", file=sys.stderr)
+        print("Expected an exact release tag such as v0.3.0", file=sys.stderr)
         return 1
     paths = {p.parent.name: p for p in PACKAGES_DIR.glob("*/pyproject.toml")}
     if paths.keys() != PACKAGES.keys():
