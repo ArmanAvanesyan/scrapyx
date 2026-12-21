@@ -3,13 +3,15 @@
 """
 
 from __future__ import annotations
-from typing import Optional
+
+from collections.abc import Generator
+from typing import Any
 from urllib.parse import urlencode
+
 from twisted.internet import defer
 from twisted.web.client import Agent
 
 from .base import CaptchaProvider, PermanentCaptchaError, TransientCaptchaError
-
 
 HTTP_OK = 200
 
@@ -30,7 +32,9 @@ class TwoCaptchaProvider(CaptchaProvider):
         self.method = method
 
     @defer.inlineCallbacks
-    def submit(self, site_key: str, page_url: str, is_invisible: bool = False) -> str:
+    def submit(
+        self, site_key: str, page_url: str, is_invisible: bool = False
+    ) -> Generator[defer.Deferred[Any], Any, str]:
         # 2captcha auto-detects invisible, parameter included for interface consistency
         params = {
             "key": self.api_key,
@@ -61,7 +65,7 @@ class TwoCaptchaProvider(CaptchaProvider):
         raise TransientCaptchaError(f"2Captcha submit error: {req or 'Unknown'}")
 
     @defer.inlineCallbacks
-    def poll(self, captcha_id: str) -> Optional[str]:
+    def poll(self, captcha_id: str) -> Generator[defer.Deferred[Any], Any, str | None]:
         params = {"key": self.api_key, "action": "get", "id": captcha_id, "json": 1}
         url = f"{self.base_url}/res.php?{urlencode(params)}"
         data = yield self._get_json(url)

@@ -1,38 +1,30 @@
-# scrapyx-pkgs (ScrapyX Package Suite)
+# scrapyx-pkgs
 
-This is the **main package** that provides the full ScrapyX ecosystem:
-
-- **`scrapyx-core`** - Shared Scrapy base spider + typed service configuration registry
-- **`scrapyx-mw`** - Composable Scrapy middlewares (API/session, debug, captcha, proxy rotation, etc.)
-
-## Installation
+Convenience distribution installing both `scrapyx-core` and `scrapyx-mw`.
+Requires Python 3.10+.
 
 ```bash
-# Install everything (recommended)
-pip install scrapyx-pkgs
-
-# Or install specific components
-pip install scrapyx-pkgs[core]  # Just scrapyx-core
-pip install scrapyx-pkgs[mw]     # Just scrapyx-mw
-pip install scrapyx-pkgs[minimal]  # Just the namespace
+uv pip install scrapyx-pkgs
+uv pip install 'scrapyx-pkgs[webhook,completion,curl-cffi]'
 ```
 
-## Why a Separate Namespace Package?
+For selective installation use `scrapyx-core` or `scrapyx-mw` directly. Extras
+are additive: legacy `core`, `mw` and `minimal` aliases still install both base
+components and are retained for compatibility. No namespace-only installation
+is advertised.
 
-This pattern allows:
-1. Independent versioning of each sub-package
-2. Installing only the packages you need
-3. Adding future packages under `scrapyx.*` namespace without conflicts
-4. Clear separation between the umbrella (this) and actual functionality
+Implementations are imported from `scrapyx_core` and `scrapyx_mw`. The regular
+`scrapyx` package exposes `__version__` from installed `scrapyx-pkgs` metadata;
+it does not alias or merge the component import packages.
 
-## Structure
+The component and umbrella manifests are the version source of truth and are
+released together. The umbrella constrains components to the same 0.2 series.
 
+Build from the repository root with:
+
+```bash
+python -m build packages/scrapyx --outdir dist-ci
 ```
-packages/scrapyx/
-├── pyproject.toml          # Minimal config for namespace
-├── README.md               # This file
-└── src/
-    └── scrapyx/
-        └── __init__.py     # Empty namespace + __version__
-```
 
+No license has yet been declared in the repository. A license decision is
+required before a new public release.

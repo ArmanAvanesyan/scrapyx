@@ -1,16 +1,16 @@
 """Unit tests for captcha providers."""
 
-import pytest
 from unittest.mock import MagicMock, patch
-from twisted.web.client import Agent
-import pytest_twisted
 
+import pytest
+import pytest_twisted
 from scrapyx_mw.providers import (
-    TwoCaptchaProvider,
     CapSolverProvider,
-    create_provider,
     PermanentCaptchaError,
+    TwoCaptchaProvider,
+    create_provider,
 )
+from twisted.web.client import Agent
 
 
 class TestTwoCaptchaProvider:
@@ -44,13 +44,15 @@ class TestTwoCaptchaProvider:
     @pytest_twisted.inlineCallbacks
     def test_submit_permanent_error(self, provider):
         """Test submission with permanent error."""
-        with patch.object(
-            provider,
-            "_get_json",
-            return_value={"status": 0, "request": "ERROR_WRONG_USER_KEY"},
+        with (
+            patch.object(
+                provider,
+                "_get_json",
+                return_value={"status": 0, "request": "ERROR_WRONG_USER_KEY"},
+            ),
+            pytest.raises(PermanentCaptchaError),
         ):
-            with pytest.raises(PermanentCaptchaError):
-                yield provider.submit("site_key", "http://example.com")
+            yield provider.submit("site_key", "http://example.com")
 
     @pytest_twisted.inlineCallbacks
     def test_poll_success(self, provider):
@@ -107,17 +109,19 @@ class TestCapSolverProvider:
     @pytest_twisted.inlineCallbacks
     def test_submit_permanent_error(self, provider):
         """Test submission with permanent error."""
-        with patch.object(
-            provider,
-            "_post_json",
-            return_value={
-                "errorId": 1,
-                "errorCode": "ERROR_ZERO_BALANCE",
-                "errorDescription": "No balance",
-            },
+        with (
+            patch.object(
+                provider,
+                "_post_json",
+                return_value={
+                    "errorId": 1,
+                    "errorCode": "ERROR_ZERO_BALANCE",
+                    "errorDescription": "No balance",
+                },
+            ),
+            pytest.raises(PermanentCaptchaError),
         ):
-            with pytest.raises(PermanentCaptchaError):
-                yield provider.submit("site_key", "http://example.com")
+            yield provider.submit("site_key", "http://example.com")
 
     @pytest_twisted.inlineCallbacks
     def test_poll_ready(self, provider):

@@ -5,20 +5,23 @@ Webhook-based Captcha Middleware
 - Compatible with settings & flow from your compliance_scraper project
 """
 
-import json
+import logging
 import sqlite3
 import time
-import logging
-from typing import Any, Optional
+from collections.abc import Generator
+from contextlib import closing
+from typing import Any, cast
 from urllib.parse import urlencode
-from twisted.internet import defer, reactor
-from twisted.web.client import Agent, readBody
+
 from scrapy import signals
 from scrapy.exceptions import IgnoreRequest, NotConfigured
+from twisted.internet import defer, reactor
+from twisted.web.client import Agent
 
 from ..providers import (
-    create_provider,
     CaptchaError,
+    TwoCaptchaProvider,
+    create_provider,
 )
 
 logger = logging.getLogger(__name__)
@@ -28,7 +31,7 @@ DB_PATH = "/var/lib/scrapyd/webhook_solutions.db"  # same path for compatibility
 
 class WebhookCaptchaMiddleware:
     def __init__(self, settings: Any) -> None:
-        self.api_key: Optional[str] = settings.get("CAPTCHA_API_KEY")
+        self.api_key: str | None = settings.get("CAPTCHA_API_KEY")
         if not settings.getbool("CAPTCHA_ENABLED", False) or not self.api_key:
             raise NotConfigured("Captcha webhook not enabled or API key missing")
 
@@ -59,6 +62,7 @@ class WebhookCaptchaMiddleware:
             provider_name, self.api_key, self.agent, provider_settings
         )
 
+        self.db_path = settings.get("CAPTCHA_WEBHOOK_DB_PATH", DB_PATH)
         self._init_database()
 
     @classmethod
@@ -74,23 +78,22 @@ class WebhookCaptchaMiddleware:
 
     def _init_database(self) -> None:
         try:
-            conn = sqlite3.connect(DB_PATH)
-            c = conn.cursor()
-            c.execute("""
-            CREATE TABLE IF NOT EXISTS captcha_solutions (
-                captcha_id TEXT PRIMARY KEY,
-                solution   TEXT NOT NULL,
-                received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-                used BOOLEAN DEFAULT FALSE
-            )
-            """)
-            conn.commit()
-            conn.close()
-        except Exception as e:
-            logger.error(f"Failed to init DB: {e}")
+            with closing(sqlite3.connect(self.db_path)) as conn, conn:
+                conn.execute("""
+                CREATE TABLE IF NOT EXISTS captcha_solutions (
+                    captcha_id TEXT PRIMARY KEY,
+                    solution TEXT NOT NULL,
+                    received_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                    used BOOLEAN DEFAULT FALSE
+                )
+                """)
+        except sqlite3.Error as error:
+            raise NotConfigured("Cannot initialize captcha webhook database") from error
 
     @defer.inlineCallbacks
-    def process_request(self, request: Any, spider: Any) -> Optional[Any]:
+    def process_request(
+        self, request: Any, spider: Any
+    ) -> Generator[defer.Deferred[Any], Any, Any | None]:
         if not getattr(spider, "captcha_needed", False):
             return None
         if request.meta.get("recaptcha_solution"):
@@ -116,7 +119,9 @@ class WebhookCaptchaMiddleware:
             raise IgnoreRequest(str(e)) from e
 
     @defer.inlineCallbacks
-    def _submit(self, site_key: str, page_url: str, spider: Any) -> str:
+    def _submit(
+        self, site_key: str, page_url: str, spider: Any
+    ) -> Generator[defer.Deferred[Any], Any, str]:
         """Submit captcha with webhook callback."""
         # Check if this is invisible reCAPTCHA
         is_invisible = False
@@ -125,24 +130,19 @@ class WebhookCaptchaMiddleware:
             is_invisible = True
 
         # For 2captcha, add callbackUrl to the submission
-        if hasattr(self.provider, "base_url") and "2captcha" in str(
-            type(self.provider)
-        ):
+        if isinstance(self.provider, TwoCaptchaProvider):
             params = {
                 "key": self.api_key,
-                "method": "userrecaptcha",
+                "method": self.provider.method,
                 "googlekey": site_key,
                 "pageurl": page_url,
                 "json": 1,
                 "callbackUrl": self.webhook_url,
             }
-            url = f"https://2captcha.com/in.php?{urlencode(params)}"
-            resp = yield self.agent.request(b"GET", url.encode())
-            if resp.code != HTTP_OK:
-                raise Exception(f"Invalid status code: {resp.code}")
-            data = json.loads((yield readBody(resp)).decode("utf-8"))
+            url = f"{self.provider.base_url}/in.php?{urlencode(params)}"
+            data = yield self.provider._get_json(url)
             if data.get("status") != 1:
-                raise Exception(f"Submit error: {data.get('request')}")
+                raise CaptchaError(f"Submit error: {data.get('request')}")
             return data["request"]
         else:
             # For CapSolver, use the provider's submit method
@@ -154,45 +154,44 @@ class WebhookCaptchaMiddleware:
                 )
                 return captcha_id
             except CaptchaError as e:
-                raise Exception(f"CapSolver submit error: {e}")
+                raise CaptchaError(f"CapSolver submit error: {e}") from e
 
     @defer.inlineCallbacks
     def _wait_solution(
         self, captcha_id: str, spider: Any, timeout_s: int = 300
-    ) -> Optional[str]:
-        start = time.time()
-        while time.time() - start < timeout_s:
-            sol = self._get_solution(captcha_id)
+    ) -> Generator[defer.Deferred[Any], Any, str | None]:
+        start = time.monotonic()
+        while time.monotonic() - start < timeout_s:
+            if isinstance(self.provider, TwoCaptchaProvider):
+                sol = self._get_solution(captcha_id)
+            else:
+                sol = yield self.provider.poll(captcha_id)
             if sol:
                 spider.logger.info("Captcha webhook solution received.")
-                defer.returnValue(sol)
+                return sol
             yield self._sleep(1.0)
-        defer.returnValue(None)
+        return None
 
-    def _get_solution(self, captcha_id: str) -> Optional[str]:
+    def _get_solution(self, captcha_id: str) -> str | None:
+        # BEGIN IMMEDIATE serializes competing consumers before selecting evidence.
         try:
-            conn = sqlite3.connect(DB_PATH)
-            c = conn.cursor()
-            c.execute(
-                "SELECT solution FROM captcha_solutions WHERE captcha_id=? AND used=FALSE",
-                (captcha_id,),
-            )
-            row = c.fetchone()
-            if row:
-                c.execute(
-                    "UPDATE captcha_solutions SET used=TRUE WHERE captcha_id=?",
+            with closing(sqlite3.connect(self.db_path)) as conn, conn:
+                conn.execute("BEGIN IMMEDIATE")
+                row = conn.execute(
+                    "SELECT solution FROM captcha_solutions WHERE captcha_id=? AND used=FALSE",
+                    (captcha_id,),
+                ).fetchone()
+                if row is None:
+                    return None
+                conn.execute(
+                    "UPDATE captcha_solutions SET used=TRUE WHERE captcha_id=? AND used=FALSE",
                     (captcha_id,),
                 )
-                conn.commit()
-                conn.close()
                 return row[0]
-            conn.close()
-            return None
-        except Exception as e:
-            logger.error(f"DB read error: {e}")
-            return None
+        except sqlite3.Error as error:
+            raise CaptchaError("Captcha webhook database read failed") from error
 
     def _sleep(self, s: float) -> defer.Deferred:
         d = defer.Deferred()
-        reactor.callLater(s, d.callback, None)
+        cast(Any, reactor).callLater(s, d.callback, None)
         return d

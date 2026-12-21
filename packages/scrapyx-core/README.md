@@ -43,3 +43,23 @@ Extensions that need extra dependencies:
 - **CompletionPublisherExtension** (FastStream/RabbitMQ/Redis): `uv add scrapyx-core[completion]` or `pip install scrapyx-core[completion]`
 - Both: `uv add scrapyx-core[webhook,completion]`
 
+
+## Validation and lifecycle delivery
+
+Service names are case-insensitive; settings overrides replace the corresponding
+file entry. A configured missing file, malformed JSON, non-object document, or
+invalid service value raises an explicit configuration error. Existing
+`ServiceConfig` inputs are supported and copied rather than silently discarded.
+
+Webhook and completion signal handlers return Deferreds observed by Scrapy.
+Delivery failures are logged and remain failures; they are not reported as sent.
+`WEBHOOK_RETRIES` is the total positive number of attempts (default 3), and
+`WEBHOOK_TIMEOUT` is the per-request timeout. Completion creates and closes a
+broker within each delivery worker; Redis uses a channel and RabbitMQ a queue.
+The default RabbitMQ URL is `amqp://localhost:5672/`; configure credentials
+through application settings when needed. These are best-effort notifications,
+not a durable outbox or exactly-once delivery system.
+
+Versions come from installed distribution metadata and the package ships
+`py.typed`. Pyright standard mode, Mypy and owned configuration/spider/lifecycle
+tests run in CI; optional lifecycle tests use fake brokers and HTTP transports.

@@ -356,3 +356,51 @@ SCRAPYX_RETRY_PRIORITY_MULTIPLIER = 1.5  # reduce delay for high-priority reques
 - **Circuit Breaker**: Stop retrying failed domains temporarily
 - **Priority Support**: Faster retries for high-priority requests
 - **Statistics**: Track retry success rates and delays per domain
+
+## Compatibility and verification
+
+Requires Python 3.10+ and Scrapy >=2.11.1,<3. The 2.11.0 release required
+Twisted <23.8, conflicting with this package's Twisted >=23.10 requirement;
+2.11.1 is the first supported endpoint. CI tests that endpoint and current
+resolvable Scrapy across Python 3.10–3.14. For the historical endpoint, use
+w3lib <2.4 and Twisted 23.10.0; current versions removed private APIs used by
+that Scrapy release. Latest-framework jobs use current dependencies.
+
+The curl download handler supports both historical Deferred and newer async
+Scrapy fallback handlers. Encoded request bodies (including FormRequest) and
+both Scrapy cookie representations are forwarded. Transport errors propagate
+to Scrapy's retry/errback handling; they are not fabricated HTTP 500 responses.
+The curl middleware currently performs synchronous calls; use the download
+handler for threaded curl execution in reactor-based applications.
+
+The installed runtime version comes from `scrapyx-mw` distribution metadata.
+The package ships `py.typed`; CI runs standard Pyright checks without global
+diagnostic suppressions. Dynamic third-party interfaces use localized `Any`
+boundaries where their stubs do not model the runtime protocol.
+
+## Operational contracts
+
+The add-on merges new defaults into project-priority dictionaries while preserving
+explicit component entries, including `None` disables. Configuration validation
+runs during extension construction, so invalid required settings fail startup.
+
+Smart retry returns the original response when no retry is needed. Retried
+requests preserve their bounded attempt count in metadata, bypass duplicate
+filtering and wait on a cancellable Deferred for actual backoff. Callers invoking
+the middleware directly must handle that Deferred. Proxy health checks currently
+provide timed rehabilitation after failures; they do not perform network probes.
+
+Captcha polling broadcasts results to independent per-request waiters. Cancelling
+a waiter leaves the owner and peers running; owner failure clears in-flight work.
+Clock and scheduler injection allow deterministic timeout and cancellation tests.
+Redaction preserves logging's mapping arguments and supports custom patterns
+without requiring capture groups. Guardrails count requests per window and reset
+daily captcha spending at the next day boundary.
+
+Provider attempts apply one timeout to request and body consumption, with bounded
+retries and cancellation propagation. Failure messages omit URLs and API keys.
+Webhook mode uses the configured 2captcha endpoint; other providers poll for a
+solution. `CAPTCHA_WEBHOOK_DB_PATH` overrides the existing SQLite path. Database
+initialization errors disable the misconfigured middleware explicitly, and read
+errors raise a captcha error. A transaction consumes each stored token once,
+including concurrent connections.

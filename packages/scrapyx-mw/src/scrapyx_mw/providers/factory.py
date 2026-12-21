@@ -5,8 +5,8 @@ Factory for creating captcha providers.
 from twisted.web.client import Agent
 
 from .base import CaptchaProvider
-from .twocaptcha import TwoCaptchaProvider
 from .capsolver import CapSolverProvider
+from .twocaptcha import TwoCaptchaProvider
 
 
 def create_provider(

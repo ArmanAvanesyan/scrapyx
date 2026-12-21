@@ -1,103 +1,92 @@
-"""
-Scrapy extension to publish spider completion events via FastStream.
-Supports RabbitMQ and Redis brokers via configuration.
-"""
+"""Scrapy close-signal publication with observed completion and broker cleanup."""
 
-import logging
+from __future__ import annotations
+
 import asyncio
-import threading
-from typing import Any, Optional, Literal
-from scrapy import signals
-from scrapy.crawler import Crawler
+import logging
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal, cast
+
 from faststream.rabbit import RabbitBroker
 from faststream.redis import RedisBroker
+from scrapy import signals
+from scrapy.crawler import Crawler
+from twisted.internet.defer import Deferred
+from twisted.internet.threads import deferToThread
+
 from scrapyx_core.models.events import SpiderCompletionEvent
 
 logger = logging.getLogger(__name__)
 
 
 class CompletionPublisherExtension:
-    """Publishes spider completion events via FastStream."""
-
     def __init__(self, crawler: Crawler) -> None:
         self.crawler = crawler
-
-        # Get broker configuration
-        self.broker_type: Literal["rabbitmq", "redis"] = crawler.settings.get(
-            "BROKER_TYPE", "rabbitmq"
-        )
-        self.broker_url: str = crawler.settings.get(
+        broker_type = crawler.settings.get("BROKER_TYPE", "rabbitmq")
+        if broker_type not in {"rabbitmq", "redis"}:
+            raise ValueError("BROKER_TYPE must be rabbitmq or redis")
+        self.broker_type = cast(Literal["rabbitmq", "redis"], broker_type)
+        self.broker_url = crawler.settings.get(
             "RABBITMQ_URL" if self.broker_type == "rabbitmq" else "REDIS_URL",
-            "amqp://admin:admin@localhost:5672/"
+            "amqp://localhost:5672/"
             if self.broker_type == "rabbitmq"
             else "redis://localhost:6379/0",
         )
-        self._broker: Optional[RabbitBroker | RedisBroker] = None
+        if not isinstance(self.broker_url, str) or not self.broker_url.strip():
+            raise ValueError("The configured broker URL must be a nonempty string")
 
     @classmethod
-    def from_crawler(cls, crawler: Crawler) -> "CompletionPublisherExtension":
-        ext = cls(crawler)
-        crawler.signals.connect(ext.spider_closed, signal=signals.spider_closed)
-        logger.info(f"CompletionPublisherExtension initialized with {ext.broker_type}")
-        return ext
+    def from_crawler(cls, crawler: Crawler) -> CompletionPublisherExtension:
+        extension = cls(crawler)
+        crawler.signals.connect(extension.spider_closed, signal=signals.spider_closed)
+        return extension
 
     def _get_broker(self) -> RabbitBroker | RedisBroker:
-        """Get or create broker instance."""
-        if self._broker is None:
-            if self.broker_type == "rabbitmq":
-                self._broker = RabbitBroker(self.broker_url)
-            else:
-                self._broker = RedisBroker(self.broker_url)
-            logger.info(f"Connected to {self.broker_type} at {self.broker_url}")
-        return self._broker
+        # A new broker belongs to exactly one worker event loop. Never reuse a
+        # closed asyncio client on a later spider's freshly-created loop.
+        if self.broker_type == "rabbitmq":
+            return RabbitBroker(self.broker_url)
+        return RedisBroker(self.broker_url)
 
-    def spider_closed(self, spider: Any, reason: str) -> None:
-        """Handle spider_closed signal and publish event."""
+    def spider_closed(self, spider: Any, reason: str) -> Deferred[None]:
+        event = SpiderCompletionEvent(
+            job_id=getattr(spider, "job_id", None) or "",
+            spider_name=spider.name,
+            status="success" if reason == "finished" else "failed",
+            reason=reason,
+            items_count=len(getattr(spider, "items", [])),
+            errors_count=len(getattr(spider, "errors", [])),
+            project=self.crawler.settings.get("BOT_NAME", "unknown"),
+        )
+        return deferToThread(self._publish, event)
+
+    def _publish(self, event: SpiderCompletionEvent) -> None:
+        asyncio.run(self._publish_async(event))
+        logger.info("Completion event published for spider %s", event.spider_name)
+
+    async def _publish_async(self, event: SpiderCompletionEvent) -> None:
+        broker = self._get_broker()
         try:
-            # Build event
-            event = SpiderCompletionEvent(
-                job_id=(getattr(spider, "job_id", None) or ""),
-                spider_name=spider.name,
-                status="success" if reason == "finished" else "failed",
-                reason=reason,
-                items_count=len(getattr(spider, "items", [])),
-                errors_count=len(getattr(spider, "errors", [])),
-                project=self.crawler.settings.get("BOT_NAME", "unknown"),
-            )
+            await broker.start()
+            if self.broker_type == "rabbitmq":
+                await cast(RabbitBroker, broker).publish(
+                    event.model_dump(), queue="spider.completion"
+                )
+            else:
+                await cast(RedisBroker, broker).publish(
+                    event.model_dump(), channel="spider.completion"
+                )
+        except BaseException:
+            try:
+                await self._close_broker(broker)
+            except Exception:  # noqa: BLE001 -- preserve the original publication failure
+                logger.warning("Broker cleanup failed after publication failure")
+            raise
+        else:
+            await self._close_broker(broker)
 
-            # Use a thread to avoid blocking and event loop conflicts
-            def publish_in_thread():
-                """Publish event in a separate thread with its own event loop."""
-                # Create a new event loop for this thread
-                loop = asyncio.new_event_loop()
-                asyncio.set_event_loop(loop)
-
-                async def publish_async():
-                    """Publish event asynchronously."""
-                    broker = self._get_broker()
-                    await broker.start()
-                    try:
-                        await broker.publish(  # type: ignore[reportCallIssue]
-                            event.model_dump(), queue="spider.completion"
-                        )
-                        logger.info(
-                            f"Published completion event for job {event.job_id}: {event.status}"
-                        )
-                    finally:
-                        await broker.close()
-
-                try:
-                    loop.run_until_complete(publish_async())
-                except Exception as e:
-                    logger.error(f"Error publishing completion event: {e}", exc_info=True)
-                finally:
-                    loop.close()
-
-            # Run in a daemon thread to not block
-            thread = threading.Thread(target=publish_in_thread, daemon=True)
-            thread.start()
-            # Give it a moment to publish
-            thread.join(timeout=10)
-
-        except Exception as e:
-            logger.error(f"Error in spider_closed: {e}", exc_info=True)
+    @staticmethod
+    async def _close_broker(broker: RabbitBroker | RedisBroker) -> None:
+        # FastStream 0.7 renamed close() to stop(); support both declared series.
+        closer = getattr(broker, "stop", None) or getattr(cast(object, broker), "close", None)
+        await cast(Callable[[], Awaitable[None]], closer)()

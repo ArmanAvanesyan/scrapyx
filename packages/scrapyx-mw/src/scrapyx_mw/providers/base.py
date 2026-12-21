@@ -1,13 +1,14 @@
-"""
-Base provider abstraction for scrapyx-mw captcha solving.
-"""
+"""Provider transport with bounded retries and cancellation-aware deadlines."""
 
 from __future__ import annotations
+
 import json
+from collections.abc import Generator
 from io import BytesIO
-from typing import Optional
+from typing import Any, cast
+
 from twisted.internet import defer, reactor
-from twisted.web.client import Agent, readBody, FileBodyProducer
+from twisted.web.client import Agent, FileBodyProducer, readBody
 from twisted.web.http_headers import Headers
 
 
@@ -26,101 +27,87 @@ class TransientCaptchaError(CaptchaError):
 
 
 class CaptchaProvider:
-    """Abstract provider interface."""
+    """Captcha provider interface; transport retries exclude cancellation."""
 
-    def __init__(self, api_key: str, agent: Agent, **kwargs):
+    def __init__(self, api_key: str, agent: Agent, **kwargs: Any) -> None:
         self.api_key = api_key
         self.agent = agent
-        self.request_timeout_s = kwargs.get("request_timeout_s", 15.0)
-        self.http_retries = max(0, int(kwargs.get("http_retries", 2)))
+        self.request_timeout_s = float(kwargs.get("request_timeout_s", 15.0))
+        self.http_retries = int(kwargs.get("http_retries", 2))
+        if self.request_timeout_s <= 0 or self.http_retries < 0:
+            raise ValueError(
+                "Provider timeout must be positive and retries nonnegative"
+            )
+        self.clock = kwargs.get("clock", reactor)
 
     @defer.inlineCallbacks
-    def _get_json(self, url: str) -> dict:
-        """GET JSON with timeout + simple retries."""
-        attempt = 0
-        last_err: Exception | None = None
-        while attempt <= self.http_retries:
+    def _request_json(
+        self, method: bytes, url: str, payload: dict | None = None
+    ) -> Generator[defer.Deferred[Any], Any, dict]:
+        for attempt in range(self.http_retries + 1):
             try:
-                d = self.agent.request(b"GET", url.encode("utf-8"))
-                d.addTimeout(self.request_timeout_s, reactor)
-                resp = yield d
-                if resp.code != 200:
-                    raise TransientCaptchaError(f"HTTP {resp.code} for {url}")
-                body = yield readBody(resp)
-                try:
-                    data = json.loads(body.decode("utf-8"))
-                except Exception as e:
-                    raise TransientCaptchaError(f"Invalid JSON: {e}")
-                defer.returnValue(data)
-            except TransientCaptchaError as e:
-                last_err = e
-                attempt += 1
-                if attempt > self.http_retries:
-                    raise
-                yield self._sleep(0.75 * attempt)
-            except Exception as e:
-                last_err = e
-                attempt += 1
-                if attempt > self.http_retries:
-                    raise TransientCaptchaError(f"Transport failure: {e}")
-                yield self._sleep(0.75 * attempt)
-        raise TransientCaptchaError(
-            str(last_err) if last_err else "Unknown transport error"
-        )
+                operation = self._read_json(method, url, payload)
+                operation.addTimeout(self.request_timeout_s, self.clock)
+                return (yield operation)
+            except defer.CancelledError:
+                raise
+            except Exception as error:
+                # URLs may contain the API key. Do not expose transport exception
+                # strings, tracebacks or URLs in public errors or logs.
+                if attempt == self.http_retries:
+                    if isinstance(error, TransientCaptchaError):
+                        raise
+                    raise TransientCaptchaError("Provider transport failure") from None
+                yield self._sleep(0.75 * (attempt + 1))
+        raise AssertionError("Unreachable retry state")
 
     @defer.inlineCallbacks
-    def _post_json(self, url: str, payload: dict) -> dict:
-        """POST JSON with timeout + simple retries."""
-        attempt = 0
-        last_err: Exception | None = None
-        while attempt <= self.http_retries:
-            try:
-                json_data = json.dumps(payload).encode("utf-8")
-                body_producer = FileBodyProducer(BytesIO(json_data))
-                headers = Headers({b"Content-Type": [b"application/json"]})
-                d = self.agent.request(
-                    b"POST",
-                    url.encode("utf-8"),
-                    headers=headers,
-                    bodyProducer=body_producer,
-                )
-                d.addTimeout(self.request_timeout_s, reactor)
-                resp = yield d
-                if resp.code != 200:
-                    raise TransientCaptchaError(f"HTTP {resp.code} for {url}")
-                response_body = yield readBody(resp)
-                try:
-                    data = json.loads(response_body.decode("utf-8"))
-                except Exception as e:
-                    raise TransientCaptchaError(f"Invalid JSON: {e}")
-                defer.returnValue(data)
-            except TransientCaptchaError as e:
-                last_err = e
-                attempt += 1
-                if attempt > self.http_retries:
-                    raise
-                yield self._sleep(0.75 * attempt)
-            except Exception as e:
-                last_err = e
-                attempt += 1
-                if attempt > self.http_retries:
-                    raise TransientCaptchaError(f"Transport failure: {e}")
-                yield self._sleep(0.75 * attempt)
-        raise TransientCaptchaError(
-            str(last_err) if last_err else "Unknown transport error"
+    def _read_json(
+        self, method: bytes, url: str, payload: dict | None
+    ) -> Generator[defer.Deferred[Any], Any, dict]:
+        kwargs: dict[str, Any] = {}
+        if payload is not None:
+            kwargs["headers"] = Headers({b"Content-Type": [b"application/json"]})
+            # Twisted's zope interface stubs do not express the provided interface.
+            kwargs["bodyProducer"] = cast(
+                Any, FileBodyProducer(BytesIO(json.dumps(payload).encode()))
+            )
+        response = yield self.agent.request(method, url.encode(), **kwargs)
+        if response.code != 200:
+            raise TransientCaptchaError(f"Provider HTTP status {response.code}")
+        body = yield readBody(response)
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeError) as error:
+            raise TransientCaptchaError("Invalid provider JSON") from error
+        if not isinstance(data, dict):
+            raise TransientCaptchaError("Provider JSON must be an object")
+        return data
+
+    def _get_json(self, url: str) -> defer.Deferred[dict]:
+        """GET a JSON object within one deadline per attempt, including body."""
+        return self._request_json(b"GET", url)
+
+    def _post_json(self, url: str, payload: dict) -> defer.Deferred[dict]:
+        """POST JSON within one deadline per attempt, including body."""
+        return self._request_json(b"POST", url, payload)
+
+    def _sleep(self, seconds: float) -> defer.Deferred[None]:
+        pending: defer.Deferred[None] = defer.Deferred()
+        delayed = self.clock.callLater(seconds, pending.callback, None)
+        pending.addErrback(
+            lambda failure: (
+                (delayed.cancel(), failure)[1] if delayed.active() else failure
+            )
         )
+        return pending
 
-    def _sleep(self, s: float):
-        d = defer.Deferred()
-        reactor.callLater(s, d.callback, None)
-        return d
-
-    @defer.inlineCallbacks
-    def submit(self, site_key: str, page_url: str, is_invisible: bool = False) -> str:
+    def submit(
+        self, site_key: str, page_url: str, is_invisible: bool = False
+    ) -> defer.Deferred[str]:
         """Submit captcha for solving. Returns captcha_id."""
         raise NotImplementedError
 
-    @defer.inlineCallbacks
-    def poll(self, captcha_id: str) -> Optional[str]:
+    def poll(self, captcha_id: str) -> defer.Deferred[str | None]:
         """Poll for solution. Returns solution or None if not ready."""
         raise NotImplementedError

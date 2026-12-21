@@ -8,18 +8,18 @@ authors = [{ name = "ArmanAvanesyan" }]
 
 # Default: install all components
 dependencies = [
-    "scrapyx-core",
-    "scrapyx-mw",
+    "scrapyx-core>=0.2.2,<0.3",
+    "scrapyx-mw>=0.2.2,<0.3",
 ]
 
-# Optional: minimal installations and passthrough extras
+# Legacy aliases remain additive; install individual distributions for selective use.
 [project.optional-dependencies]
-core = ["scrapyx-core"]
-mw = ["scrapyx-mw"]
-minimal = []  # Just the namespace, no components
-webhook = ["scrapyx-core[webhook]"]
-completion = ["scrapyx-core[completion]"]
-curl-cffi = ["scrapyx-mw[curl-cffi]"]
+core = ["scrapyx-core>=0.2.2,<0.3"]
+mw = ["scrapyx-mw>=0.2.2,<0.3"]
+minimal = []  # Compatibility alias; base requirements still install both components
+webhook = ["scrapyx-core[webhook]>=0.2.2,<0.3"]
+completion = ["scrapyx-core[completion]>=0.2.2,<0.3"]
+curl-cffi = ["scrapyx-mw[curl-cffi]>=0.2.2,<0.3"]
 
 [build-system]
 requires = ["hatchling>=1.21.1"]

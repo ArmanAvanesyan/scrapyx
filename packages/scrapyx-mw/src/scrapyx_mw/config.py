@@ -1,6 +1,7 @@
 from __future__ import annotations
+
 from dataclasses import dataclass
-from typing import Literal, Optional, Dict
+from typing import Literal
 
 CaptchaStrategy = Literal["none", "polling", "webhook"]
 
@@ -29,7 +30,7 @@ class ScrapyXConfig:
     captcha_webhook_url: str = "http://127.0.0.1:6801/webhook"
 
     # Session defaults
-    session_headers: Optional[Dict[str, str]] = None
+    session_headers: dict[str, str] | None = None
 
     # Where per-spider configs live
     services_key: str = "SERVICES"

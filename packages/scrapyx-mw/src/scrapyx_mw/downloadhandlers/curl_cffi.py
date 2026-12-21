@@ -22,11 +22,14 @@ Usage:
     request.meta['curl_cffi_curl_options'] = {CURLOPT_HTTP_VERSION: CURL_HTTP_VERSION_1_1}
 """
 
+import inspect
 import logging
+from typing import Any, cast
 
 from scrapy import Request
 from scrapy.core.downloader.handlers.http11 import HTTP11DownloadHandler
 from scrapy.http import Response
+from scrapy.utils.defer import deferred_from_coro
 from twisted.internet.defer import Deferred
 from twisted.internet.threads import deferToThread
 
@@ -41,7 +44,7 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 
-class CurlCffiDownloadHandler(HTTP11DownloadHandler):
+class CurlCffiDownloadHandler:
     """
     Download handler that uses curl_cffi for browser impersonation.
 
@@ -49,9 +52,22 @@ class CurlCffiDownloadHandler(HTTP11DownloadHandler):
     or if request doesn't specify use_curl_cffi in meta.
     """
 
+    lazy = True
+
+    @classmethod
+    def from_crawler(cls, crawler: Any) -> "CurlCffiDownloadHandler":
+        """Use the supported construction hook across Scrapy versions."""
+        return cls(crawler.settings, crawler)
+
     def __init__(self, settings, crawler=None):
         """Initialize handler."""
-        super().__init__(settings, crawler)
+        handler_type = cast(Any, HTTP11DownloadHandler)
+        if len(inspect.signature(HTTP11DownloadHandler.__init__).parameters) >= 3:
+            self._fallback = handler_type(settings, crawler)
+        else:
+            if crawler is None:
+                raise ValueError("crawler is required by this Scrapy version")
+            self._fallback = handler_type(crawler)
         self.curl_cffi_enabled = settings.getbool("CURL_CFFI_ENABLED", False)
 
         if not CURL_CFFI_AVAILABLE:
@@ -60,7 +76,7 @@ class CurlCffiDownloadHandler(HTTP11DownloadHandler):
                 "Falling back to standard HTTP handler."
             )
 
-    def download_request(self, request: Request, spider) -> Deferred:
+    def download_request(self, request: Request, spider=None) -> Any:
         """
         Download a request using curl_cffi if enabled, otherwise use standard handler.
 
@@ -80,7 +96,14 @@ class CurlCffiDownloadHandler(HTTP11DownloadHandler):
             return self._download_with_curl_cffi(request, spider)
         else:
             # Use standard handler
-            return super().download_request(request, spider)
+            download = self._fallback.download_request
+            if "spider" in inspect.signature(download).parameters:
+                return deferred_from_coro(download(request, spider))
+            return deferred_from_coro(download(request))
+
+    def close(self) -> Any:
+        """Let Scrapy close the fallback handler and its connection pool."""
+        return deferred_from_coro(self._fallback.close())
 
     def _download_with_curl_cffi(self, request: Request, spider) -> Deferred:
         """
@@ -111,7 +134,7 @@ class CurlCffiDownloadHandler(HTTP11DownloadHandler):
         impersonate = request.meta.get("curl_cffi_impersonate", "chrome110")
 
         # Prepare request kwargs
-        kwargs = {
+        kwargs: dict[str, Any] = {
             "timeout": request.meta.get("download_timeout", 180),
             "allow_redirects": True,
         }
@@ -128,20 +151,12 @@ class CurlCffiDownloadHandler(HTTP11DownloadHandler):
 
         # Set cookies
         if request.cookies:
-            kwargs["cookies"] = dict(request.cookies)
+            kwargs["cookies"] = request.cookies
 
-        # Set method and data
+        # Scrapy encodes FormRequest fields into body; no public formdata attribute exists.
         method = request.method.upper()
-        if method == "GET":
-            # GET requests - params are in URL already
-            pass
-        elif method == "POST":
-            from scrapy import FormRequest
-
-            if isinstance(request, FormRequest):
-                kwargs["data"] = request.formdata
-            else:
-                kwargs["data"] = request.body
+        if request.body:
+            kwargs["data"] = request.body
 
         # Pass http_version from meta if present (e.g. "v1" for HTTP/1.1)
         if "curl_cffi_http_version" in request.meta:
@@ -153,8 +168,10 @@ class CurlCffiDownloadHandler(HTTP11DownloadHandler):
 
         try:
             # Make request with curl_cffi
+            if curl_requests is None:
+                raise RuntimeError("curl_cffi is unavailable")
             curl_response = curl_requests.request(
-                method, request.url, impersonate=impersonate, **kwargs
+                cast(Any, method), request.url, impersonate=impersonate, **kwargs
             )
 
             # Convert curl_cffi response to Scrapy Response
@@ -162,17 +179,10 @@ class CurlCffiDownloadHandler(HTTP11DownloadHandler):
                 curl_response,
                 request,
             )
-        except Exception as e:
-            logger.error(f"curl_cffi request failed for {request.url}: {e}")
-            # Return error response
-            from scrapy.http import TextResponse
-
-            return TextResponse(
-                url=request.url,
-                status=500,
-                body=str(e).encode("utf-8"),
-                request=request,
-            )
+        except Exception:
+            logger.exception("curl_cffi transport failed")
+            # Preserve transport failures for Scrapy retry and errback handling.
+            raise
 
     def _curl_response_to_scrapy_response(
         self,
@@ -189,7 +199,7 @@ class CurlCffiDownloadHandler(HTTP11DownloadHandler):
         Returns:
             Scrapy Response object
         """
-        from scrapy.http import TextResponse, HtmlResponse
+        from scrapy.http import HtmlResponse, TextResponse
 
         # Determine response class based on content type
         content_type = curl_response.headers.get("content-type", "").lower()

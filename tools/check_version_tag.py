@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 Version consistency checker for scrapyx packages.
 
@@ -19,7 +18,7 @@ def get_version_from_pyproject(pyproject_path: Path) -> str | None:
         match = re.search(r'^version\s*=\s*["\']([^"\']+)["\']', content, re.MULTILINE)
         if match:
             return match.group(1)
-    except Exception as e:
+    except OSError as e:
         print(f"Error reading {pyproject_path}: {e}", file=sys.stderr)
     return None
 
@@ -32,7 +31,7 @@ def get_git_tag_version() -> str | None:
     tag_ref = os.getenv("GITHUB_REF")
     if tag_ref:
         # Extract version from refs/tags/v1.2.3
-        match = re.search(r"v?(\d+\.\d+\.\d+)", tag_ref)
+        match = re.fullmatch(r"refs/tags/v?(\d+\.\d+\.\d+)", tag_ref)
         if match:
             return match.group(1)
 
@@ -45,10 +44,10 @@ def get_git_tag_version() -> str | None:
             check=True,
         )
         tag = result.stdout.strip()
-        match = re.search(r"v?(\d+\.\d+\.\d+)", tag)
+        match = re.fullmatch(r"v?(\d+\.\d+\.\d+)", tag)
         if match:
             return match.group(1)
-    except Exception:
+    except (OSError, subprocess.CalledProcessError):
         pass
 
     return None

@@ -11,12 +11,15 @@ This middleware provides intelligent retry logic with:
 
 import random
 import time
-from typing import Optional
+from typing import cast
 from urllib.parse import urlparse
 
 from scrapy import Request, Spider
 from scrapy.exceptions import NotConfigured
 from scrapy.http import Response
+from twisted.internet.defer import Deferred
+from twisted.internet.interfaces import IReactorTime
+from twisted.internet.task import deferLater
 
 
 class SmartRetryMiddleware:
@@ -82,14 +85,14 @@ class SmartRetryMiddleware:
         try:
             parsed = urlparse(url)
             return parsed.netloc.lower()
-        except Exception:
+        except (TypeError, ValueError):
             return "unknown"
 
     def _should_retry(
         self,
         request: Request,
-        response: Optional[Response],
-        exception: Optional[Exception],
+        response: Response | None,
+        exception: Exception | None,
     ) -> bool:
         """Determine if request should be retried."""
         # Check if retry is disabled for this request
@@ -108,9 +111,8 @@ class SmartRetryMiddleware:
             return False
 
         # Check response status
-        if response:
-            if response.status in self.retry_http_codes:
-                return True
+        if response and response.status in self.retry_http_codes:
+            return True
 
         # Check exceptions
         if exception:
@@ -123,14 +125,12 @@ class SmartRetryMiddleware:
         return False
 
     def _get_retry_count(self, request: Request) -> int:
-        """Get current retry count for request."""
-        request_id = id(request)
-        return self.request_retry_count.get(request_id, 0)
+        """Persist attempts across copied requests, without retaining request objects."""
+        return int(request.meta.get("retry_count", 0))
 
     def _increment_retry_count(self, request: Request):
         """Increment retry count for request."""
-        request_id = id(request)
-        self.request_retry_count[request_id] = self._get_retry_count(request) + 1
+        request.meta["retry_count"] = self._get_retry_count(request) + 1
 
     def _calculate_backoff_delay(self, request: Request) -> float:
         """Calculate backoff delay with exponential backoff and jitter."""
@@ -232,12 +232,13 @@ class SmartRetryMiddleware:
 
         # Create new request with retry information
         retry_request = request.replace(
+            dont_filter=True,
             meta={
                 **request.meta,
                 "retry_count": retry_count,
                 "retry_delay": delay,
                 "retry_timestamp": time.time(),
-            }
+            },
         )
 
         # Add delay to request
@@ -247,7 +248,7 @@ class SmartRetryMiddleware:
 
     def process_response(
         self, request: Request, response: Response, spider: Spider
-    ) -> Optional[Request]:
+    ) -> Response | Deferred[Request]:
         """Process response and determine if retry is needed."""
         domain = self._get_domain(request.url)
 
@@ -270,17 +271,17 @@ class SmartRetryMiddleware:
                 f"after {delay:.2f}s delay (status: {response.status})"
             )
 
-            return retry_request
+            return self._schedule_retry(retry_request)
 
         # Update statistics for successful request
         if success:
             self._update_retry_stats(request, True, 0)
 
-        return None
+        return response
 
     def process_exception(
         self, request: Request, exception: Exception, spider: Spider
-    ) -> Optional[Request]:
+    ) -> Deferred[Request] | None:
         """Process exception and determine if retry is needed."""
         domain = self._get_domain(request.url)
 
@@ -302,12 +303,21 @@ class SmartRetryMiddleware:
                 f"after {delay:.2f}s delay (exception: {exception})"
             )
 
-            return retry_request
+            return self._schedule_retry(retry_request)
 
         # Log final failure
         spider.logger.error(f"Failed to process {request.url}: {exception}")
 
         return None
+
+    def _schedule_retry(self, request: Request) -> Deferred[Request]:
+        # Lazily select the installed reactor, preserving Scrapy reactor choice.
+        from twisted.internet import reactor
+
+        clock = getattr(self, "clock", reactor)
+        return deferLater(
+            cast(IReactorTime, clock), request.meta["retry_delay"], lambda: request
+        )
 
     def spider_opened(self, spider: Spider):
         """Called when spider is opened."""

@@ -96,8 +96,8 @@ jobs:
             pip install scrapyx-pkgs
             
             # Or install specific components
-            pip install scrapyx-pkgs[core]  # Just scrapyx-core
-            pip install scrapyx-pkgs[mw]     # Just scrapyx-mw
+            pip install scrapyx-core  # Core only
+            pip install scrapyx-mw    # Middleware only
             ```
           overwrite_files: true
           generate_release_notes: false

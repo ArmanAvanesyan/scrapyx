@@ -2,7 +2,8 @@
 
 import logging
 import time
-from typing import Dict, Any
+from typing import Any
+
 from scrapy import signals
 from scrapy.crawler import Crawler
 from scrapy.exceptions import NotConfigured
@@ -30,7 +31,7 @@ class TelemetryExtension:
         self.solve_successes = 0
         self.solve_failures = 0
         self.total_solve_time = 0.0
-        self.solve_start_times: Dict[str, float] = {}
+        self.solve_start_times: dict[str, float] = {}
 
     @classmethod
     def from_crawler(cls, crawler: Crawler) -> "TelemetryExtension":

@@ -24,7 +24,7 @@ Usage:
 """
 
 import logging
-from typing import Any
+from typing import Any, cast
 
 from scrapy import Request
 from scrapy.http import HtmlResponse, Response, TextResponse
@@ -84,7 +84,7 @@ class CurlCffiMiddleware:
         impersonate = request.meta.get("curl_cffi_impersonate", "chrome110")
 
         # Prepare request kwargs
-        kwargs = {
+        kwargs: dict[str, Any] = {
             "timeout": request.meta.get("download_timeout", 180),
             "allow_redirects": True,
         }
@@ -101,17 +101,12 @@ class CurlCffiMiddleware:
 
         # Set cookies
         if request.cookies:
-            kwargs["cookies"] = dict(request.cookies)
+            kwargs["cookies"] = request.cookies
 
-        # Set method and data
+        # Scrapy encodes FormRequest fields into body; no public formdata attribute exists.
         method = request.method.upper()
-        if method == "POST":
-            from scrapy import FormRequest
-
-            if isinstance(request, FormRequest):
-                kwargs["data"] = request.formdata
-            else:
-                kwargs["data"] = request.body
+        if request.body:
+            kwargs["data"] = request.body
 
         # Pass http_version from meta if present (e.g. "v1" for HTTP/1.1)
         if "curl_cffi_http_version" in request.meta:
@@ -126,7 +121,7 @@ class CurlCffiMiddleware:
         try:
             # Make request with curl_cffi
             curl_response = curl_requests.request(
-                method, request.url, impersonate=impersonate, **kwargs
+                cast(Any, method), request.url, impersonate=impersonate, **kwargs
             )
 
             # Convert curl_cffi response to Scrapy Response
@@ -134,15 +129,10 @@ class CurlCffiMiddleware:
                 curl_response,
                 request,
             )
-        except Exception as e:
-            logger.error(f"curl_cffi request failed for {request.url}: {e}")
-            # Return error response
-            return TextResponse(
-                url=request.url,
-                status=500,
-                body=str(e).encode("utf-8"),
-                request=request,
-            )
+        except Exception:
+            logger.exception("curl_cffi transport failed")
+            # Preserve transport failures for Scrapy retry and errback handling.
+            raise
 
     def _curl_response_to_scrapy_response(
         self,

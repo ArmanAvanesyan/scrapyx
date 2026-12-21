@@ -1,12 +1,12 @@
 """Unit tests for scrapyx-mw middlewares."""
 
-import pytest
 from unittest.mock import MagicMock
-from scrapy import Request
 
-from scrapyx_mw.middlewares.session import SessionMiddleware
+import pytest
+from scrapy import Request
 from scrapyx_mw.middlewares.api_request import ApiRequestMiddleware
 from scrapyx_mw.middlewares.debug import DebugRequestMiddleware
+from scrapyx_mw.middlewares.session import SessionMiddleware
 
 
 class TestSessionMiddleware:

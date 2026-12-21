@@ -1,74 +1,66 @@
-# ScrapyX - Composable Scrapy Framework
+# ScrapyX
 
-A comprehensive suite of packages for building robust Scrapy scrapers with production-ready middlewares, configuration management, and extensibility.
+ScrapyX is a monorepo with three separately built Python distributions (Python 3.10+):
 
-## 📦 Packages
+| Distribution | Source directory | Import | Purpose |
+| --- | --- | --- | --- |
+| `scrapyx-core` | `packages/scrapyx-core` | `scrapyx_core` | Service configuration, base spiders and optional lifecycle notifications |
+| `scrapyx-mw` | `packages/scrapyx-mw` | `scrapyx_mw` | Composable downloader middlewares, captcha providers and optional curl transport |
+| `scrapyx-pkgs` | `packages/scrapyx` | `scrapyx` | Convenience installation of both components |
 
-This repository contains three packages:
+The import packages are regular Python packages, not a shared PEP 420 namespace.
+See the component READMEs for configuration and APIs.
 
-- **`scrapyx-pkgs`** - Main package that installs everything (scrapyx-core + scrapyx-mw)
-- **`scrapyx-core`** - Shared Scrapy base spider + typed service configuration registry
-- **`scrapyx-mw`** - Composable Scrapy middlewares (API/session, debug, captcha, proxy rotation, smart retry, etc.)
-
-## 🚀 Quick Start
-
-### Install Everything (Recommended)
-
-```bash
-pip install scrapyx-pkgs
-```
-
-### Install Specific Components
+## Installation
 
 ```bash
-# Just core functionality
-pip install scrapyx-pkgs[core]
-
-# Just middleware
-pip install scrapyx-pkgs[mw]
-
-# Minimal namespace only
-pip install scrapyx-pkgs[minimal]
+uv pip install scrapyx-pkgs                # both core and middleware
+uv pip install scrapyx-core                # core only
+uv pip install scrapyx-mw                  # middleware only
+uv pip install 'scrapyx-core[webhook]'      # optional HTTP notifications
+uv pip install 'scrapyx-core[completion]'   # optional RabbitMQ/Redis notifications
+uv pip install 'scrapyx-mw[curl-cffi]'      # optional browser impersonation
 ```
 
-### Or Install Individual Packages
+The umbrella extras `core`, `mw` and `minimal` remain compatibility aliases.
+They do **not** remove its base dependencies: all install both components.
+For a selective installation, use the component distribution directly.
+The umbrella also forwards `webhook`, `completion` and `curl-cffi` extras.
+
+Each component's `pyproject.toml` is its authoritative version. Installed
+`__version__` values come from distribution metadata; all three are released
+together at 0.2.2. Umbrella requirements stay within the 0.2 component series.
+
+## Local development and verification
 
 ```bash
-pip install scrapyx-core scrapyx-mw
+uv venv
+uv pip install -e 'packages/scrapyx-core[webhook,completion]' -e 'packages/scrapyx-mw[curl-cffi]' -e packages/scrapyx pytest pytest-asyncio pytest-twisted pytest-cov ruff pyright mypy build twine
+uv run pytest packages/scrapyx-core/tests packages/scrapyx-mw/tests tools/tests
+uv run ruff check packages/scrapyx-core/src packages/scrapyx-core/tests
+uv run ruff check packages/scrapyx-mw/src packages/scrapyx-mw/tests
+uv run pyright --project packages/scrapyx-core/pyproject.toml packages/scrapyx-core/src
+uv run pyright --project packages/scrapyx-mw/pyproject.toml packages/scrapyx-mw/src
+uv run python -m build packages/scrapyx-core --outdir dist-ci
+uv run python -m build packages/scrapyx-mw --outdir dist-ci
+uv run python -m build packages/scrapyx --outdir dist-ci
+uv run python -m twine check dist-ci/*
+uv run python tools/check_artifacts.py dist-ci
 ```
 
-## 📚 Documentation
+The artifact check installs local wheels in isolated environments, checks runtime
+versions and typed markers, and verifies selective and umbrella dependencies.
+CI tests supported Python versions and component minimum Scrapy versions as
+separate jobs. Historical endpoints use w3lib <2.4 and Twisted 23.10.0 because
+old Scrapy imports private APIs removed from their current releases. Type checking uses Pyright standard mode, not strict mode.
+Public packages ship `py.typed`; third-party dynamic boundaries remain annotated
+with `Any` where their runtime interfaces cannot be expressed by their stubs.
 
-See individual package READMEs:
-- [`packages/scrapyx/README.md`](packages/scrapyx/README.md)
-- [`packages/scrapyx-core/README.md`](packages/scrapyx-core/README.md)
-- [`packages/scrapyx-mw/README.md`](packages/scrapyx-mw/README.md)
+No library configures the application's root logger. Enable debug logging in
+your application while developing; avoid logging API keys or request payloads.
 
-## 🏗️ Development
+## License
 
-This is a monorepo managed with `uv`.
-
-### Setup
-
-```bash
-# Install uv if not already installed
-pip install uv
-
-# Sync dependencies
-cd packages/scrapyx-core && uv sync
-cd ../scrapyx-mw && uv sync
-```
-
-### Building Packages
-
-```bash
-# Build individual package
-cd packages/scrapyx-pkgs && uv run python -m build
-cd packages/scrapyx-core && uv run python -m build
-cd packages/scrapyx-mw && uv run python -m build
-```
-
-## 📝 License
-
-[Your License Here]
-
+This repository currently contains no license grant or license metadata.
+The owner must choose and add license terms before a new public distribution
+is published; no license is inferred from existing package metadata.

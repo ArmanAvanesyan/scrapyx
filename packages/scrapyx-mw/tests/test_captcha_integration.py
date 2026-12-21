@@ -1,12 +1,13 @@
 """Integration tests for captcha solving."""
 
-import pytest
 from unittest.mock import Mock, patch
-from scrapy import Request
-from twisted.internet import defer
-import pytest_twisted
 
+import pytest
+import pytest_twisted
+from scrapy import Request
+from scrapy.exceptions import NotConfigured
 from scrapyx_mw.middlewares.captcha_polling import AsyncCaptchaMiddleware
+from twisted.internet import defer
 
 
 @pytest.mark.integration
@@ -26,20 +27,22 @@ class TestCaptchaPollingIntegration:
     @pytest.fixture
     def middleware(self, settings):
         """Create captcha middleware instance."""
-        with patch("scrapyx_mw.middlewares.captcha_polling.Agent"):
-            with patch(
+        with (
+            patch("scrapyx_mw.middlewares.captcha_polling.Agent"),
+            patch(
                 "scrapyx_mw.middlewares.captcha_polling.create_provider"
-            ) as mock_create:
-                # Mock provider: plain values for cache_ttl; deduplication test
-                # uses a controlled _solve Deferred (see test_captcha_deduplication)
-                mock_provider = Mock()
-                mock_provider.submit.return_value = "captcha_id_123"
-                mock_provider.poll.return_value = "solution_token"
-                mock_create.return_value = mock_provider
+            ) as mock_create,
+        ):
+            # Mock provider: plain values for cache_ttl; deduplication test
+            # uses a controlled _solve Deferred (see test_captcha_deduplication)
+            mock_provider = Mock()
+            mock_provider.submit.return_value = "captcha_id_123"
+            mock_provider.poll.return_value = "solution_token"
+            mock_create.return_value = mock_provider
 
-                middleware = AsyncCaptchaMiddleware(settings)
-                middleware.provider = mock_provider
-                return middleware
+            middleware = AsyncCaptchaMiddleware(settings)
+            middleware.provider = mock_provider
+            return middleware
 
     @pytest_twisted.inlineCallbacks
     def test_captcha_cache_ttl(self, middleware):
@@ -101,7 +104,7 @@ class TestCaptchaPollingIntegration:
         settings = Mock()
         settings.getbool.return_value = False
 
-        with pytest.raises(Exception):  # Should raise NotConfigured
+        with pytest.raises(NotConfigured):  # Should raise NotConfigured
             AsyncCaptchaMiddleware(settings)
 
     def test_missing_api_key(self):
@@ -110,7 +113,7 @@ class TestCaptchaPollingIntegration:
         settings.getbool.return_value = True
         settings.get.return_value = None  # No API key
 
-        with pytest.raises(Exception):  # Should raise NotConfigured
+        with pytest.raises(NotConfigured):  # Should raise NotConfigured
             AsyncCaptchaMiddleware(settings)
 
 
@@ -126,7 +129,12 @@ class TestCaptchaWebhookIntegration:
         settings.getbool.return_value = True
         settings.get.return_value = "test_api_key"
 
-        with patch("scrapyx_mw.middlewares.captcha_webhook.Agent"):
-            with patch("scrapyx_mw.middlewares.captcha_webhook.create_provider"):
-                middleware = WebhookCaptchaMiddleware(settings)
-                assert middleware.api_key == "test_api_key"
+        with (
+            patch("scrapyx_mw.middlewares.captcha_webhook.Agent"),
+            patch("scrapyx_mw.middlewares.captcha_webhook.create_provider"),
+            patch(
+                "scrapyx_mw.middlewares.captcha_webhook.WebhookCaptchaMiddleware._init_database"
+            ),
+        ):
+            middleware = WebhookCaptchaMiddleware(settings)
+            assert middleware.api_key == "test_api_key"
