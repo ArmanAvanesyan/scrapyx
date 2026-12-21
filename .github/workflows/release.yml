@@ -51,7 +51,7 @@ jobs:
 
       - name: Check version consistency
         run: |
-          uv run python tools/check_version_tag.py
+          .venv/bin/python tools/check_version_tag.py
 
       - name: Build all packages
         run: |
@@ -67,7 +67,8 @@ jobs:
 
       - name: Check packages
         run: |
-          .venv/bin/twine check dist/*
+          .venv/bin/twine check --strict dist/*
+          .venv/bin/python tools/check_artifacts.py dist
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1

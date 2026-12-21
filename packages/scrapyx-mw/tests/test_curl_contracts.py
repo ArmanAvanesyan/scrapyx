@@ -13,6 +13,7 @@ def test_form_body_and_cookie_list(kind):
     request = FormRequest(
         "https://example.test",
         formdata={"a": "b c"},
+        headers={"Accept": ["text/html", "application/json"]},
         cookies=[{"name": "sid", "value": "x"}],
     )
     response = Mock(
@@ -27,6 +28,10 @@ def test_form_body_and_cookie_list(kind):
         else:
             instance = kind(Mock())
             instance.process_request(request, None)
+    assert (
+        curl.request.call_args.kwargs["headers"]["Accept"]
+        == "text/html,application/json"
+    )
     assert curl.request.call_args.kwargs["data"] == b"a=b+c"
     assert curl.request.call_args.kwargs["cookies"] == request.cookies
 

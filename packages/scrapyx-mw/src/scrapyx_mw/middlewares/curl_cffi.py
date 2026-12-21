@@ -29,6 +29,8 @@ from typing import Any, cast
 from scrapy import Request
 from scrapy.http import HtmlResponse, Response, TextResponse
 
+from .._headers import as_text
+
 try:
     from curl_cffi import requests as curl_requests
 
@@ -90,14 +92,7 @@ class CurlCffiMiddleware:
         }
 
         # Set headers
-        headers = {}
-        if request.headers:
-            # Convert Scrapy headers to dict
-            if hasattr(request.headers, "to_unicode_dict"):
-                headers = request.headers.to_unicode_dict()
-            else:
-                headers = dict(request.headers)
-        kwargs["headers"] = headers
+        kwargs["headers"] = as_text(request.headers)
 
         # Set cookies
         if request.cookies:

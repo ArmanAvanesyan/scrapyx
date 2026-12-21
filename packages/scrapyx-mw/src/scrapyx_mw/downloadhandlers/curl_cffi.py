@@ -33,6 +33,8 @@ from scrapy.utils.defer import deferred_from_coro
 from twisted.internet.defer import Deferred
 from twisted.internet.threads import deferToThread
 
+from .._headers import as_text
+
 try:
     from curl_cffi import requests as curl_requests
 
@@ -140,14 +142,7 @@ class CurlCffiDownloadHandler:
         }
 
         # Set headers
-        headers = {}
-        if request.headers:
-            # Convert Scrapy headers to dict
-            if hasattr(request.headers, "to_unicode_dict"):
-                headers = request.headers.to_unicode_dict()
-            else:
-                headers = dict(request.headers)
-        kwargs["headers"] = headers
+        kwargs["headers"] = as_text(request.headers)
 
         # Set cookies
         if request.cookies:

@@ -2,6 +2,7 @@
 
 import sqlite3
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from types import SimpleNamespace
 from unittest.mock import Mock
 from urllib.parse import parse_qs, urlsplit
@@ -45,7 +46,7 @@ def spider():
 
 
 def test_database_consume_once_across_competing_consumers(webhook):
-    with sqlite3.connect(webhook.db_path) as connection:
+    with closing(sqlite3.connect(webhook.db_path)) as connection, connection:
         connection.execute(
             "INSERT INTO captcha_solutions(captcha_id,solution) VALUES (?,?)",
             ("id", "token"),
@@ -59,7 +60,7 @@ def test_database_consume_once_across_competing_consumers(webhook):
 
 
 def test_database_read_failure_is_not_reported_as_timeout(webhook):
-    with sqlite3.connect(webhook.db_path) as connection:
+    with closing(sqlite3.connect(webhook.db_path)) as connection, connection:
         connection.execute("DROP TABLE captcha_solutions")
     with pytest.raises(CaptchaError, match="database read failed"):
         webhook._get_solution("id")
@@ -126,7 +127,7 @@ def test_alternate_provider_failure_remains_typed(webhook, spider):
 
 
 def test_wait_consumes_webhook_delivery(webhook, spider):
-    with sqlite3.connect(webhook.db_path) as connection:
+    with closing(sqlite3.connect(webhook.db_path)) as connection, connection:
         connection.execute(
             "INSERT INTO captcha_solutions(captcha_id,solution) VALUES (?,?)",
             ("id", "token"),

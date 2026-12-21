@@ -36,7 +36,8 @@ together at 0.2.2. Umbrella requirements stay within the 0.2 component series.
 ```bash
 uv venv
 uv pip install -e 'packages/scrapyx-core[webhook,completion]' -e 'packages/scrapyx-mw[curl-cffi]' -e packages/scrapyx pytest pytest-asyncio pytest-twisted pytest-cov ruff pyright mypy build twine
-uv run pytest packages/scrapyx-core/tests packages/scrapyx-mw/tests tools/tests
+uv run pytest packages/scrapyx-core/tests
+uv run pytest -c packages/scrapyx-mw/pyproject.toml packages/scrapyx-mw/tests tools/tests
 uv run ruff check packages/scrapyx-core/src packages/scrapyx-core/tests
 uv run ruff check packages/scrapyx-mw/src packages/scrapyx-mw/tests
 uv run pyright --project packages/scrapyx-core/pyproject.toml packages/scrapyx-core/src
@@ -47,6 +48,10 @@ uv run python -m build packages/scrapyx --outdir dist-ci
 uv run python -m twine check dist-ci/*
 uv run python tools/check_artifacts.py dist-ci
 ```
+
+For a local release rehearsal, set `GITHUB_REF` to the intended tag ref and run
+`uv run python tools/check_version_tag.py`. It requires exactly three matching
+project names and versions. Python 3.10 tooling uses `tomli` from the test dependencies.
 
 The artifact check installs local wheels in isolated environments, checks runtime
 versions and typed markers, and verifies selective and umbrella dependencies.
