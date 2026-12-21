@@ -1,10 +1,9 @@
 """Tests for CurlCffi download handler and middleware."""
 
-import pytest
 from unittest.mock import MagicMock, patch
 
+import pytest
 from scrapy import Request
-
 from scrapyx_mw.downloadhandlers.curl_cffi import CurlCffiDownloadHandler
 from scrapyx_mw.middlewares.curl_cffi import CurlCffiMiddleware
 
@@ -135,12 +134,12 @@ class TestCurlCffiMiddleware:
         result = middleware.process_request(request, spider)
         assert result is None
 
-    def test_process_request_returns_none_when_curl_cffi_unavailable(self):
+    def test_process_request_returns_none_when_curl_cffi_unavailable(self, monkeypatch):
         """When curl_cffi is not installed, process_request returns None for use_curl_cffi=True."""
         from scrapyx_mw.middlewares import curl_cffi as curl_cffi_mod
 
-        if curl_cffi_mod.CURL_CFFI_AVAILABLE:
-            pytest.skip("curl_cffi is installed; cannot test fallback")
+        monkeypatch.setattr(curl_cffi_mod, "CURL_CFFI_AVAILABLE", False)
+        monkeypatch.setattr(curl_cffi_mod, "curl_requests", None)
 
         settings = MagicMock()
         middleware = CurlCffiMiddleware(settings)

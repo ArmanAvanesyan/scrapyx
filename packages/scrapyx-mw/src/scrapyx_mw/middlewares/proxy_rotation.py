@@ -9,9 +9,9 @@ This middleware provides intelligent proxy rotation with support for:
 - Proxy authentication support
 """
 
+import logging
 import random
 import time
-from typing import Dict, List, Optional, Set
 from urllib.parse import urlparse
 
 from scrapy import Request, Spider
@@ -26,8 +26,8 @@ class ProxyRotationMiddleware:
         self.settings = settings
         self.proxy_list = self._load_proxy_list()
         self.proxy_stats = {}  # Track proxy performance
-        self.failed_proxies: Set[str] = set()
-        self.session_proxies: Dict[str, str] = {}  # Track session-specific proxies
+        self.failed_proxies: set[str] = set()
+        self.session_proxies: dict[str, str] = {}  # Track session-specific proxies
 
         # Configuration
         self.rotation_strategy = settings.get(
@@ -46,7 +46,7 @@ class ProxyRotationMiddleware:
         self.last_health_check = 0
         self.request_count = 0
 
-    def _load_proxy_list(self) -> List[str]:
+    def _load_proxy_list(self) -> list[str]:
         """Load proxy list from various sources."""
         proxies = []
 
@@ -78,7 +78,7 @@ class ProxyRotationMiddleware:
             if self._validate_proxy_format(proxy):
                 valid_proxies.append(proxy)
             else:
-                print(f"Invalid proxy format: {proxy}")
+                logging.getLogger(__name__).warning("Invalid proxy format ignored")
 
         return valid_proxies
 
@@ -90,10 +90,10 @@ class ProxyRotationMiddleware:
                 parsed.scheme in ["http", "https", "socks4", "socks5"]
                 and parsed.hostname
             )
-        except Exception:
+        except (TypeError, ValueError):
             return False
 
-    def _get_next_proxy(self, request: Request) -> Optional[str]:
+    def _get_next_proxy(self, request: Request) -> str | None:
         """Get next proxy based on rotation strategy."""
         if not self.proxy_list:
             return None
@@ -135,7 +135,7 @@ class ProxyRotationMiddleware:
         self.request_count += 1
         return proxy
 
-    def _get_weighted_proxy(self, proxies: List[str]) -> str:
+    def _get_weighted_proxy(self, proxies: list[str]) -> str:
         """Select proxy based on performance weights."""
         weights = []
         for proxy in proxies:
@@ -204,7 +204,7 @@ class ProxyRotationMiddleware:
                 if proxy in self.proxy_stats:
                     self.proxy_stats[proxy]["failures"] = 0
 
-    def process_request(self, request: Request, spider: Spider) -> Optional[Request]:
+    def process_request(self, request: Request, spider: Spider) -> Request | None:
         """Process request to add proxy."""
         # Perform health check if needed
         if self._should_health_check():
@@ -217,7 +217,7 @@ class ProxyRotationMiddleware:
             request.meta["proxy_start_time"] = time.time()
 
             # Log proxy usage
-            spider.logger.debug(f"Using proxy: {proxy} for {request.url}")
+            spider.logger.debug("Using configured proxy")
 
         return None
 
@@ -236,17 +236,17 @@ class ProxyRotationMiddleware:
             self._update_proxy_stats(proxy, success, response_time)
 
             if success:
-                spider.logger.debug(f"Proxy {proxy} succeeded for {request.url}")
+                spider.logger.debug("Configured proxy succeeded")
             else:
                 spider.logger.warning(
-                    f"Proxy {proxy} failed for {request.url} (status: {response.status})"
+                    "Configured proxy failed with status %s", response.status
                 )
 
         return response
 
     def process_exception(
         self, request: Request, exception: Exception, spider: Spider
-    ) -> Optional[Request]:
+    ) -> Request | None:
         """Process exception to update proxy statistics."""
         proxy = request.meta.get("proxy")
         if proxy:
@@ -255,9 +255,7 @@ class ProxyRotationMiddleware:
 
             self._update_proxy_stats(proxy, False, response_time)
 
-            spider.logger.warning(
-                f"Proxy {proxy} failed for {request.url}: {exception}"
-            )
+            spider.logger.warning("Configured proxy request failed")
 
         return None
 

@@ -18,7 +18,9 @@ Usage:
 """
 
 from __future__ import annotations
+
 import logging
+
 from scrapy import signals
 from scrapy.exceptions import NotConfigured
 
@@ -35,6 +37,10 @@ class ConfigValidator:
     @classmethod
     def from_crawler(cls, crawler):
         ext = cls(crawler)
+        try:
+            ext.engine_started()
+        except NotConfigured as error:
+            raise ValueError(str(error)) from error
         crawler.signals.connect(ext.engine_started, signal=signals.engine_started)
         return ext
 
@@ -42,23 +48,22 @@ class ConfigValidator:
         """Run validation once engine starts but before requests are scheduled."""
         settings = self.settings
 
-        captcha_enabled = settings.getbool("CAPTCHA_ENABLED", False)
-        captcha_api_key = settings.get("CAPTCHA_API_KEY", "").strip()
-
-        if captcha_enabled and not captcha_api_key:
+        enabled = settings.getbool("CAPTCHA_ENABLED", False)
+        api_key = settings.get("CAPTCHA_API_KEY", "")
+        if enabled and (not isinstance(api_key, str) or not api_key.strip()):
             raise NotConfigured(
-                "CAPTCHA_ENABLED=True but CAPTCHA_API_KEY is missing or blank."
+                "CAPTCHA_ENABLED=True but CAPTCHA_API_KEY is missing or blank"
             )
-
-        # Validate each spider service config if available
-        services = settings.getdict("SERVICES", {})
-
-        for spider_name, conf in services.items():
-            if conf.get("CAPTCHA_REQUIRED", False):
-                site_key = conf.get("SITE_KEY")
-                if not site_key:
-                    raise NotConfigured(
-                        f"Spider '{spider_name}' requires CAPTCHA but has no SITE_KEY defined."
-                    )
+        for name, raw in settings.getdict("SERVICES", {}).items():
+            config = raw.model_dump() if hasattr(raw, "model_dump") else raw
+            if not isinstance(config, dict):
+                raise NotConfigured("SERVICES entries must be configuration mappings")
+            site_key = config.get("SITE_KEY")
+            if config.get("CAPTCHA_REQUIRED") and (
+                not isinstance(site_key, str) or not site_key.strip()
+            ):
+                raise NotConfigured(
+                    f"Spider '{name}' requires CAPTCHA but has no SITE_KEY defined"
+                )
 
         logger.info("[ConfigValidator] CAPTCHA configuration validated successfully.")

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """
 2captcha Webhook Receiver for Scrapyd hosts.
 - POST /webhook with form data: id=<captcha_id>&code=<solution>
@@ -89,7 +88,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
             conn.commit()
             conn.close()
             logger.info("Stored solution for captcha %s", captcha_id)
-        except Exception as e:
+        except sqlite3.Error as e:
             logger.error("DB store error: %s", e)
 
     def _count(self) -> int:
@@ -100,7 +99,7 @@ class WebhookHandler(BaseHTTPRequestHandler):
             n = c.fetchone()[0]
             conn.close()
             return int(n)
-        except Exception:
+        except sqlite3.Error:
             return 0
 
 
@@ -120,7 +119,7 @@ class WebhookService:
                 "Webhook service on %s:%s (DB: %s)", self.host, self.port, DB_PATH
             )
             self.server.serve_forever()
-        except Exception as e:
+        except sqlite3.Error as e:
             logger.error("Start failed: %s", e)
             raise
 
@@ -144,7 +143,7 @@ class WebhookService:
                 conn.close()
                 if deleted > 0:
                     logger.info("Cleaned up %s old solutions", deleted)
-            except Exception as e:
+            except sqlite3.Error as e:
                 logger.error("Cleanup error: %s", e)
 
 
@@ -167,7 +166,7 @@ def get_solution(captcha_id: str) -> str | None:
             return row[0]
         conn.close()
         return None
-    except Exception as e:
+    except sqlite3.Error as e:
         logger.error("Get solution error: %s", e)
         return None
 

@@ -1,108 +1,76 @@
-#!/usr/bin/env python3
-"""
-Version consistency checker for scrapyx packages.
-
-This script verifies that all packages in packages/*/pyproject.toml have
-the same version as the git tag.
-"""
+"""Validate ScrapyX release identity before building distributions."""
 
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
+try:
+    import tomllib
+except ModuleNotFoundError:  # Python 3.10
+    import tomli as tomllib
+
+PACKAGES = {
+    "scrapyx": "scrapyx-pkgs",
+    "scrapyx-core": "scrapyx-core",
+    "scrapyx-mw": "scrapyx-mw",
+}
+PACKAGES_DIR = Path(__file__).resolve().parents[1] / "packages"
+
 
 def get_version_from_pyproject(pyproject_path: Path) -> str | None:
-    """Extract version from pyproject.toml file."""
+    """Only project.version can identify a distribution."""
     try:
-        content = pyproject_path.read_text()
-        match = re.search(r'^version\s*=\s*["\']([^"\']+)["\']', content, re.MULTILINE)
-        if match:
-            return match.group(1)
-    except Exception as e:
-        print(f"Error reading {pyproject_path}: {e}", file=sys.stderr)
-    return None
+        with pyproject_path.open("rb") as stream:
+            project = tomllib.load(stream).get("project")
+    except (OSError, ValueError):
+        return None
+    if not isinstance(project, dict):
+        return None
+    expected = PACKAGES.get(pyproject_path.parent.name)
+    if expected and project.get("name") != expected:
+        return None
+    version = project.get("version")
+    return version if isinstance(version, str) else None
 
 
 def get_git_tag_version() -> str | None:
-    """Get version from git tag."""
-    import subprocess
-
-    # Check if running in GitHub Actions
-    tag_ref = os.getenv("GITHUB_REF")
-    if tag_ref:
-        # Extract version from refs/tags/v1.2.3
-        match = re.search(r"v?(\d+\.\d+\.\d+)", tag_ref)
-        if match:
-            return match.group(1)
-
-    # Fallback to git command
-    try:
-        result = subprocess.run(
-            ["git", "describe", "--tags", "--exact-match", "--abbrev=0"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        tag = result.stdout.strip()
-        match = re.search(r"v?(\d+\.\d+\.\d+)", tag)
-        if match:
-            return match.group(1)
-    except Exception:
-        pass
-
-    return None
+    """A supplied Actions ref is authoritative, even on a tagged local HEAD."""
+    ref = os.getenv("GITHUB_REF")
+    if ref is not None:
+        match = re.fullmatch(r"refs/tags/v?([0-9]+\.[0-9]+\.[0-9]+)", ref)
+    else:
+        try:
+            tag = subprocess.check_output(
+                ["git", "describe", "--tags", "--exact-match", "--abbrev=0"],
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        except (OSError, subprocess.CalledProcessError):
+            return None
+        match = re.fullmatch(r"v?([0-9]+\.[0-9]+\.[0-9]+)", tag)
+    return match.group(1) if match else None
 
 
-def main():
-    """Main entry point."""
-    tag_version = get_git_tag_version()
-
-    if not tag_version:
-        print(
-            "Warning: Could not determine version from git tag. Skipping version check.",
-            file=sys.stderr,
-        )
-        return 0
-
-    print(f"Checking version consistency against tag: {tag_version}")
-
-    repo_root = Path(__file__).parent.parent
-    packages_dir = repo_root / "packages"
-
-    if not packages_dir.exists():
-        print(f"Error: {packages_dir} does not exist", file=sys.stderr)
+def main() -> int:
+    version = get_git_tag_version()
+    if not version:
+        print("Expected an exact release tag such as v0.2.2", file=sys.stderr)
         return 1
-
-    errors = []
-    for package_dir in packages_dir.iterdir():
-        if not package_dir.is_dir():
-            continue
-
-        pyproject_path = package_dir / "pyproject.toml"
-        if not pyproject_path.exists():
-            continue
-
-        package_version = get_version_from_pyproject(pyproject_path)
-        package_name = package_dir.name
-
-        if not package_version:
-            errors.append(f"{package_name}: Could not read version from pyproject.toml")
-        elif package_version != tag_version:
-            errors.append(
-                f"{package_name}: Version mismatch - "
-                f"pyproject.toml has {package_version}, tag has {tag_version}"
+    paths = {p.parent.name: p for p in PACKAGES_DIR.glob("*/pyproject.toml")}
+    if paths.keys() != PACKAGES.keys():
+        print(f"Expected {sorted(PACKAGES)}, found {sorted(paths)}", file=sys.stderr)
+        return 1
+    for package, path in paths.items():
+        actual = get_version_from_pyproject(path)
+        if actual != version:
+            print(
+                f"{package}: expected {PACKAGES[package]} {version}, got {actual!r}",
+                file=sys.stderr,
             )
-        else:
-            print(f"✓ {package_name}: {package_version}")
-
-    if errors:
-        print("\nVersion consistency check failed:", file=sys.stderr)
-        for error in errors:
-            print(f"  ERROR: {error}", file=sys.stderr)
-        return 1
-
-    print("\n✓ All package versions are consistent with the tag.")
+            return 1
+    print(f"All three ScrapyX manifests match {version}")
     return 0
 
 

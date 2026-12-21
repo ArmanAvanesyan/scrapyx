@@ -4,9 +4,10 @@ import logging
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
+
 from scrapy import signals
 from scrapy.crawler import Crawler
-from scrapy.exceptions import NotConfigured, CloseSpider
+from scrapy.exceptions import CloseSpider, NotConfigured
 
 logger = logging.getLogger(__name__)
 
@@ -71,12 +72,12 @@ class GuardrailsExtension:
                 f"Budget control enabled: ${self.max_spend_per_day:.2f}/day (${self.captcha_cost_per_solve:.3f}/solve)"
             )
 
-    def engine_stopped(self, reason: str) -> None:
+    def engine_stopped(self, **kwargs: Any) -> None:
         """Check guardrails on engine stop."""
         # Check rate limits
         if self.max_per_hour > 0:
             hour_requests = sum(
-                len(times) for times in self.request_counts.values() if times["hour"]
+                len(times["hour"]) for times in self.request_counts.values()
             )
             if hour_requests >= self.max_per_hour:
                 logger.warning(
@@ -85,7 +86,7 @@ class GuardrailsExtension:
 
         if self.max_per_day > 0:
             day_requests = sum(
-                len(times) for times in self.request_counts.values() if times["day"]
+                len(times["day"]) for times in self.request_counts.values()
             )
             if day_requests >= self.max_per_day:
                 logger.warning(
@@ -139,6 +140,9 @@ class GuardrailsExtension:
 
     def record_solve_cost(self) -> None:
         """Record captcha solve cost."""
+        if datetime.now().date() != self.start_time.date():
+            self.total_spend = 0.0
+            self.start_time = datetime.now()
         self.total_spend += self.captcha_cost_per_solve
 
         # Check budget

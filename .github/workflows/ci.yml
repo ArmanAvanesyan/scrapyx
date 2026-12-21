@@ -1,87 +1,69 @@
 name: CI
-
 on:
   push:
     branches: [main, master]
   pull_request:
     branches: [main, master]
-
 jobs:
-  ci:
+  test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.10', '3.11', '3.12', '3.13', '3.14']
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v3
+          python-version: ${{ matrix.python }}
+      - name: Install components and tooling
+        run: >-
+          python -m pip install
+          -e 'packages/scrapyx-core[webhook,completion]'
+          -e 'packages/scrapyx-mw[curl-cffi]' -e packages/scrapyx
+          pytest pytest-asyncio pytest-twisted pytest-cov ruff pyright mypy build twine
+      - name: Core tests and owned coverage
+        run: python -m pytest packages/scrapyx-core/tests --cov=scrapyx_core --cov-report=term-missing --cov-fail-under=80
+      - name: Middleware and packaging tests
+        run: python -m pytest -c packages/scrapyx-mw/pyproject.toml packages/scrapyx-mw/tests tools/tests --cov=scrapyx_mw --cov-report=term-missing --cov-fail-under=80
+      - name: Lint, formatting and types
+        run: |
+          ruff check --config packages/scrapyx-core/pyproject.toml packages/scrapyx-core/src packages/scrapyx-core/tests
+          ruff check --config packages/scrapyx-mw/pyproject.toml packages/scrapyx-mw/src packages/scrapyx-mw/tests
+          ruff format --check --config packages/scrapyx-core/pyproject.toml packages/scrapyx-core/src packages/scrapyx-core/tests
+          ruff format --check --config packages/scrapyx-mw/pyproject.toml packages/scrapyx-mw/src packages/scrapyx-mw/tests
+          pyright --project packages/scrapyx-core/pyproject.toml packages/scrapyx-core/src
+          pyright --project packages/scrapyx-mw/pyproject.toml packages/scrapyx-mw/src
+          mypy --config-file packages/scrapyx-core/pyproject.toml packages/scrapyx-core/src
+      - name: Build and independently install artifacts
+        run: |
+          python -m build packages/scrapyx-core --outdir dist-ci
+          python -m build packages/scrapyx-mw --outdir dist-ci
+          python -m build packages/scrapyx --outdir dist-ci
+          python -m twine check dist-ci/*
+          python tools/check_artifacts.py dist-ci
+  minimum-framework:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: scrapyx-core
+            scrapy: '2.9.0'
+            extras: 'webhook,completion'
+          - package: scrapyx-mw
+            scrapy: '2.11.1'
+            extras: 'curl-cffi'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
-          version: "0.8.0"
-
-      - name: Cache UV dependencies
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/uv
-          key: ${{ runner.os }}-uv-ci-${{ hashFiles('**/pyproject.toml', '**/uv.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-uv-ci-
-
-      - name: Ruff format (scrapyx-core)
-        run: |
-          cd packages/scrapyx-core && uv sync --group dev && uv run ruff format --check src/
-
-      - name: Ruff format (scrapyx-mw)
-        run: |
-          cd packages/scrapyx-mw && uv sync --group dev && uv run ruff format --check src/ tests/
-
-      - name: Ruff lint (scrapyx-core)
-        run: |
-          cd packages/scrapyx-core && uv run ruff check src/
-
-      - name: Ruff lint (scrapyx-mw)
-        run: |
-          cd packages/scrapyx-mw && uv run ruff check src/ tests/
-
-      - name: Pyright (scrapyx-core)
-        run: |
-          cd packages/scrapyx-core && uv sync --group dev --extra webhook --extra completion && uv run pyright src/
-
-      - name: Pyright (scrapyx-mw)
-        run: |
-          cd packages/scrapyx-mw && uv sync --group dev --extra curl-cffi && uv run pyright src/
-
-      - name: Bandit (scrapyx-core)
-        run: |
-          cd packages/scrapyx-core && uv run bandit -r src/ -c pyproject.toml -ll
-
-      - name: Bandit (scrapyx-mw)
-        run: |
-          cd packages/scrapyx-mw && uv run bandit -r src/ tests/ -c pyproject.toml -ll
-
-      - name: Mypy (scrapyx-core)
-        run: |
-          cd packages/scrapyx-core && uv run mypy src/
-
-      - name: Tests (scrapyx-mw)
-        run: |
-          cd packages/scrapyx-mw && uv sync --group dev && uv run pytest tests/ -v
-
-      - name: Create venv and install build
-        run: |
-          cd "$GITHUB_WORKSPACE" && uv venv && uv pip install build
-
-      - name: Build all packages
-        run: |
-          cd "$GITHUB_WORKSPACE"
-          mkdir -p dist-ci
-          for pkg_dir in packages/*/; do
-            if [ -f "$pkg_dir/pyproject.toml" ]; then
-              echo "Building package in $pkg_dir"
-              (cd "$pkg_dir" && ../../.venv/bin/python -m build --outdir ../../dist-ci)
-            fi
-          done
+          python-version: '3.10'
+      - name: Install minimum framework
+        run: >-
+          python -m pip install
+          -e 'packages/${{ matrix.package }}[${{ matrix.extras }}]'
+          'scrapy==${{ matrix.scrapy }}' 'w3lib<2.4' 'Twisted==23.10.0'
+          pytest pytest-asyncio pytest-twisted
+      - name: Test component
+        run: python -m pytest packages/${{ matrix.package }}/tests

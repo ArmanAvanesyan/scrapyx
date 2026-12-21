@@ -3,7 +3,10 @@ CapSolver provider implementation for scrapyx-mw.
 """
 
 from __future__ import annotations
-from typing import Optional
+
+from collections.abc import Generator
+from typing import Any
+
 from twisted.internet import defer
 from twisted.web.client import Agent
 
@@ -37,7 +40,9 @@ class CapSolverProvider(CaptchaProvider):
         self.task_type = task_type
 
     @defer.inlineCallbacks
-    def submit(self, site_key: str, page_url: str, is_invisible: bool = False) -> str:
+    def submit(
+        self, site_key: str, page_url: str, is_invisible: bool = False
+    ) -> Generator[defer.Deferred[Any], Any, str]:
         payload = {
             "clientKey": self.api_key,
             "task": {
@@ -81,7 +86,7 @@ class CapSolverProvider(CaptchaProvider):
         )
 
     @defer.inlineCallbacks
-    def poll(self, captcha_id: str) -> Optional[str]:
+    def poll(self, captcha_id: str) -> Generator[defer.Deferred[Any], Any, str | None]:
         payload = {"clientKey": self.api_key, "taskId": captcha_id}
         url = f"{self.base_url}/getTaskResult"
         data = yield self._post_json(url, payload)

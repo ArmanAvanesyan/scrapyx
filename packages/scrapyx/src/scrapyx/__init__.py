@@ -1,11 +1,9 @@
-"""
-ScrapyX namespace package.
+"""ScrapyX convenience distribution; implementations use scrapyx_core/scrapyx_mw.
 
-This is a PEP 420 namespace package that provides a common namespace
-for scrapyx-related packages such as:
-- scrapyx-core
-- scrapyx-mw
-- etc.
+This regular package is not a PEP 420 namespace. Installing scrapyx-pkgs installs
+both component distributions; install a component directly for selective use.
 """
 
-__version__ = "0.1.0"
+from importlib.metadata import version
+
+__version__ = version("scrapyx-pkgs")

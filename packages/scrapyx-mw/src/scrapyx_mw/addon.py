@@ -27,7 +27,8 @@ Notes:
 """
 
 from __future__ import annotations
-from typing import Any, Dict
+
+from typing import Any
 
 
 class ScrapyxAddon:
@@ -77,8 +78,15 @@ class ScrapyxAddon:
         log_redaction_on = getbool("SCRAPYX_LOG_REDACTION_ENABLED", False)
 
         # Pull existing dicts (if any)
-        dmw: Dict[str, int] = dict(settings.getdict("DOWNLOADER_MIDDLEWARES") or {})
-        smw: Dict[str, int] = dict(settings.getdict("SPIDER_MIDDLEWARES") or {})
+        dmw: dict[str, int] = dict(settings.getdict("DOWNLOADER_MIDDLEWARES") or {})
+        smw: dict[str, int] = dict(settings.getdict("SPIDER_MIDDLEWARES") or {})
+
+        def merge_setting(name: str, value: Any) -> None:
+            # Settings applies priority to the whole dictionary. Preserve explicitly
+            # supplied entries while ensuring a project-priority map cannot discard
+            # all newly composed defaults just because addon priority is lower.
+            priority = max(settings.getpriority(name) or 0, 15)
+            settings.set(name, value, priority=priority)
 
         # ---- Compose downloader middlewares (only set if missing) ----
         if session_on:
@@ -114,8 +122,8 @@ class ScrapyxAddon:
             dmw.setdefault("scrapyx_mw.middlewares.curl_cffi.CurlCffiMiddleware", 708)
 
         # Save stacks back with "addon" priority, so user values still win
-        settings.set("DOWNLOADER_MIDDLEWARES", dmw, priority="addon")
-        settings.set("SPIDER_MIDDLEWARES", smw, priority="addon")
+        merge_setting("DOWNLOADER_MIDDLEWARES", dmw)
+        merge_setting("SPIDER_MIDDLEWARES", smw)
 
         # ---- Propagate defaults for captcha/session knobs (only if not set by the project) ----
         def setdefault(name: str, value: Any) -> None:
@@ -124,13 +132,13 @@ class ScrapyxAddon:
 
         # ---- Download handlers (curl_cffi for browser impersonation) ----
         if curl_cffi_handler_on:
-            handlers: Dict[str, str] = dict(settings.getdict("DOWNLOAD_HANDLERS") or {})
+            handlers: dict[str, str] = dict(settings.getdict("DOWNLOAD_HANDLERS") or {})
             handler_path = (
                 "scrapyx_mw.downloadhandlers.curl_cffi.CurlCffiDownloadHandler"
             )
             handlers.setdefault("https", handler_path)
             handlers.setdefault("http", handler_path)
-            settings.set("DOWNLOAD_HANDLERS", handlers, priority="addon")
+            merge_setting("DOWNLOAD_HANDLERS", handlers)
             setdefault("CURL_CFFI_ENABLED", True)
 
         setdefault("CAPTCHA_ENABLED", captcha_enabled)
@@ -290,7 +298,7 @@ class ScrapyxAddon:
                 settings.getlist("SCRAPYX_REDACTION_PATTERNS", []),
             )
 
-        settings.set("EXTENSIONS", ext_map, priority="addon")
+        merge_setting("EXTENSIONS", ext_map)
 
     # ---- Optional runtime hook (not required here) ----
     def __init__(self, *args, **kwargs) -> None:
@@ -304,6 +312,6 @@ class ScrapyxAddon:
         # You could connect to signals here if you want runtime behavior/stats.
 
     @classmethod
-    def from_crawler(cls, crawler: Any) -> "ScrapyxAddon":
+    def from_crawler(cls, crawler: Any) -> ScrapyxAddon:
         """Required by Scrapy for add-on instantiation."""
         return cls(crawler)

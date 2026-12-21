@@ -18,9 +18,9 @@ from .factory import create_provider
 from .twocaptcha import TwoCaptchaProvider
 
 __all__ = [
+    "CapSolverProvider",
     "CaptchaError",
     "CaptchaProvider",
-    "CapSolverProvider",
     "PermanentCaptchaError",
     "TransientCaptchaError",
     "TwoCaptchaProvider",

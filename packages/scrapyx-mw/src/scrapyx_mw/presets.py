@@ -1,5 +1,7 @@
 from __future__ import annotations
-from typing import Dict, Any
+
+from typing import Any
+
 from .config import ScrapyXConfig
 
 
@@ -11,13 +13,13 @@ def default_config(**overrides: Any) -> ScrapyXConfig:
 
 
 def apply_downloader_middlewares(
-    settings: Dict[str, Any], cfg: ScrapyXConfig
-) -> Dict[str, int]:
+    settings: dict[str, Any], cfg: ScrapyXConfig
+) -> dict[str, int]:
     """
     Build the DOWNLOADER_MIDDLEWARES dict at settings import time.
     Also mirrors cfg values into Scrapy settings names for compatibility.
     """
-    mw: Dict[str, int] = {}
+    mw: dict[str, int] = {}
 
     if cfg.session:
         mw["scrapyx_mw.middlewares.session.SessionMiddleware"] = cfg.prio_session
@@ -58,8 +60,8 @@ def apply_downloader_middlewares(
 
 
 def apply_spider_middlewares(
-    settings: Dict[str, Any], cfg: ScrapyXConfig
-) -> Dict[str, int]:
-    mw: Dict[str, int] = {}
+    settings: dict[str, Any], cfg: ScrapyXConfig
+) -> dict[str, int]:
+    mw: dict[str, int] = {}
     # No spider middlewares currently
     return mw

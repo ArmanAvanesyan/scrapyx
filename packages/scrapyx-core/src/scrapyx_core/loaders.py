@@ -2,38 +2,35 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Dict
+from collections.abc import Mapping
+from typing import Protocol
 
-from .config import ServiceRegistry, ServiceConfig
-
-
-def _coerce_raw_services(raw: Dict[str, Any]) -> Dict[str, ServiceConfig]:
-    result: Dict[str, ServiceConfig] = {}
-    for k, v in (raw or {}).items():
-        # Accept plain dicts or already-shaped dicts
-        result[k] = ServiceConfig(**v) if isinstance(v, dict) else ServiceConfig()
-    return result
+from .config import ServiceConfig, ServiceRegistry
 
 
-def load_registry_from_settings(settings: Any) -> ServiceRegistry:
+class RegistrySettings(Protocol):
+    def get(self, name: str, default: object = None) -> object: ...
+
+
+def _coerce_raw_services(raw: object) -> dict[str, ServiceConfig]:
+    """Validate before merging so normalized settings keys override file keys."""
+    return ServiceRegistry.model_validate({"services": raw}).services
+
+
+def load_registry_from_settings(settings: RegistrySettings) -> ServiceRegistry:
+    """Merge optional JSON services and Scrapy SERVICES (settings win by service).
+
+    A configured missing/unreadable file or malformed mapping is a configuration
+    error, rather than silently creating empty service definitions.
     """
-    Build a ServiceRegistry from Scrapy settings, with optional JSON override/merge.
-
-    Order of precedence (last wins):
-    1) JSON file pointed by env `SCRAPYX_SERVICES_FILE` (optional)
-    2) settings["SERVICES"]
-    """
-    settings_services = settings.get("SERVICES", {}) or {}
-
+    file_services: dict[str, ServiceConfig] = {}
     file_path = os.getenv("SCRAPYX_SERVICES_FILE")
-    file_services: Dict[str, Any] = {}
-    if file_path and os.path.exists(file_path):
-        with open(file_path, "r", encoding="utf-8") as f:
-            file_raw = json.load(f)
-        # allow both {"INSPECTION": {...}} and {"services": {...}}
-        file_services = file_raw.get("services", file_raw)
-
-    merged: Dict[str, Any] = dict(file_services)
-    merged.update(settings_services)  # settings override file
-
-    return ServiceRegistry(services=_coerce_raw_services(merged))
+    if file_path:
+        with open(file_path, encoding="utf-8") as file:
+            raw = json.load(file)
+        if not isinstance(raw, Mapping):
+            raise ValueError("service configuration file must contain an object")
+        file_services = _coerce_raw_services(raw.get("services", raw))
+    raw_settings = settings.get("SERVICES", {})
+    settings_services = _coerce_raw_services({} if raw_settings is None else raw_settings)
+    return ServiceRegistry(services={**file_services, **settings_services})

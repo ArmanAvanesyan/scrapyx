@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, Optional
+from typing import Any
 
 import scrapy
 from itemloaders import ItemLoader
@@ -23,13 +23,11 @@ class BaseServiceSpider(scrapy.Spider):
     reset_captcha_flag: bool = True  # middlewares can flip this
     _service_config: dict[str, Any] | None = None
     _captcha_needed: bool = False
-    _site_key: Optional[str] = None
+    _site_key: str | None = None
 
-    def __init__(
-        self, name: Optional[str] = None, _job: Optional[str] = None, **kwargs: Any
-    ) -> None:
+    def __init__(self, name: str | None = None, _job: str | None = None, **kwargs: Any) -> None:
         super().__init__(name=name, **kwargs)
-        self.job_id: Optional[str] = _job
+        self.job_id: str | None = _job
         self.cookiejar_key: str = str(uuid.uuid4())
 
         self.items: list[Any] = []
@@ -38,7 +36,7 @@ class BaseServiceSpider(scrapy.Spider):
     # ---- lifecycle wiring
 
     @classmethod
-    def from_crawler(cls, crawler: Any, *args: Any, **kwargs: Any) -> "BaseServiceSpider":
+    def from_crawler(cls, crawler: Any, *args: Any, **kwargs: Any) -> BaseServiceSpider:
         spider = super().from_crawler(crawler, *args, **kwargs)
 
         # Load typed registry and apply to spider state
@@ -69,7 +67,7 @@ class BaseServiceSpider(scrapy.Spider):
         self._captcha_needed = bool(value)
 
     @property
-    def site_key(self) -> Optional[str]:
+    def site_key(self) -> str | None:
         return self._site_key
 
     def item_scraped(self, item: Any, response: Any, spider: Any) -> None:
@@ -88,7 +86,7 @@ class BaseServiceSpider(scrapy.Spider):
         loader.add_value("job_id", self.job_id)
         return loader.load_item()
 
-    def log_error(self, message: str, url: Optional[str] = None) -> None:
+    def log_error(self, message: str, url: str | None = None) -> None:
         msg = f"{message} - URL: {url}" if url else message
         self.errors.append(msg)
         self.logger.error(msg)

@@ -1,17 +1,20 @@
 from __future__ import annotations
+
 import random
 import time
-from typing import Any, Optional
-from twisted.internet import defer, reactor
-from twisted.web.client import Agent, HTTPConnectionPool
+from collections.abc import Callable
+from typing import Any, cast
+
 from scrapy import signals
 from scrapy.exceptions import NotConfigured
+from twisted.internet import defer, reactor
+from twisted.web.client import Agent, HTTPConnectionPool
 
 from ..providers import (
-    create_provider,
     CaptchaError,
     PermanentCaptchaError,
     TransientCaptchaError,
+    create_provider,
 )
 
 HTTP_OK = 200
@@ -28,7 +31,13 @@ class AsyncCaptchaMiddleware:
     Compatible with your compliance_scraper settings & spider flags.
     """
 
-    def __init__(self, settings: Any) -> None:
+    def __init__(
+        self,
+        settings: Any,
+        *,
+        clock: Callable[[], float] | None = None,
+        scheduler: Any = None,
+    ) -> None:
         if not settings.getbool("CAPTCHA_ENABLED", False):
             raise NotConfigured("CAPTCHA not enabled")
 
@@ -43,8 +52,10 @@ class AsyncCaptchaMiddleware:
         self.http_timeout = float(settings.getfloat("CAPTCHA_HTTP_TIMEOUT_S", 15.0))
         self.http_retries = int(settings.getint("CAPTCHA_HTTP_RETRIES", 2))
 
-        self.cache = {}  # key -> (token, expires)
-        self.inflight = {}
+        self._clock = clock or time.monotonic
+        self._scheduler = scheduler if scheduler is not None else reactor
+        self.cache: dict[str, tuple[str, float]] = {}
+        self.inflight: dict[str, list[defer.Deferred[str]]] = {}
         pool = HTTPConnectionPool(reactor, persistent=True)
         self.agent = Agent(reactor, pool=pool)
 
@@ -82,8 +93,14 @@ class AsyncCaptchaMiddleware:
         )
 
     def _sleep(self, s: float):
-        d = defer.Deferred()
-        reactor.callLater(s, d.callback, None)
+        delayed = None
+
+        def cancel(_: defer.Deferred[None]) -> None:
+            if delayed is not None and delayed.active():
+                delayed.cancel()
+
+        d: defer.Deferred[None] = defer.Deferred(cancel)
+        delayed = cast(Any, self._scheduler).callLater(s, d.callback, None)
         return d
 
     def _origin(self, url: str):
@@ -104,7 +121,7 @@ class AsyncCaptchaMiddleware:
             return None
 
         k = self._key(spider, site_key, request.url)
-        now = time.time()
+        now = self._clock()
         hit = self.cache.get(k)
         if hit and hit[1] > now:
             request.meta["recaptcha_solution"] = hit[0]
@@ -113,36 +130,36 @@ class AsyncCaptchaMiddleware:
             self.cache.pop(k, None)
 
         if k in self.inflight:
-            # Wait on a tee of the shared Deferred so we get the solution;
-            # chaining would pass the first callback's return value (None) to us.
-            wait_d = defer.Deferred()
-            self.inflight[k].addCallbacks(
-                wait_d.callback,
-                wait_d.errback,
-            )
-            try:
-                sol = yield wait_d
-            except Exception:
-                yield self._sleep(1.0)
-                return request.replace(dont_filter=True)
-            else:
-                request.meta["recaptcha_solution"] = sol
-                return None
+            # A Deferred is a callback chain, not a broadcast channel. Each
+            # request owns its waiter, so cancellation cannot cancel a peer.
+            waiter: defer.Deferred[str] = defer.Deferred()
+            self.inflight[k].append(waiter)
+            sol = yield waiter
+            request.meta["recaptcha_solution"] = sol
+            return None
 
-        d = self._solve(site_key, request.url, spider)
-        # Tee so owner gets sol via yield d; waiters get sol via inflight[k].
-        shared = defer.Deferred()
-        d.addCallback(lambda sol: (shared.callback(sol), sol)[1])
-        d.addErrback(lambda err: (shared.errback(err), err)[1])
-        self.inflight[k] = shared
+        self.inflight[k] = []
         try:
-            sol = yield d
-        finally:
-            self.inflight.pop(k, None)
-        self.cache[k] = (sol, time.time() + self.token_ttl_s)
-        request.meta["recaptcha_solution"] = sol
-        if getattr(spider, "reset_captcha_flag", True):
-            spider.captcha_needed = False
+            sol = yield self._solve(site_key, request.url, spider)
+        except Exception:
+            from twisted.python.failure import Failure
+
+            failure = Failure()
+            for waiter in self.inflight.pop(k, []):
+                if not waiter.called:
+                    waiter.errback(failure)
+            raise
+        else:
+            # Commit before notifying: a waiter callback may synchronously issue
+            # another request, and must observe the completed token rather than
+            # starting another paid provider operation.
+            self.cache[k] = (sol, self._clock() + self.token_ttl_s)
+            request.meta["recaptcha_solution"] = sol
+            if getattr(spider, "reset_captcha_flag", True):
+                spider.captcha_needed = False
+            for waiter in self.inflight.pop(k, []):
+                if not waiter.called:
+                    waiter.callback(sol)
         return None
 
     @defer.inlineCallbacks
@@ -156,11 +173,11 @@ class AsyncCaptchaMiddleware:
                 spider.logger.debug(f"Using invisible reCAPTCHA mode for {spider.name}")
 
             cid = yield self.provider.submit(site_key, url, is_invisible=is_invisible)
-            start = time.time()
+            start = self._clock()
             delay = self.poll_initial
-            sol: Optional[str] = None
+            sol: str | None = None
             while True:
-                if time.time() - start > self.poll_total:
+                if self._clock() - start > self.poll_total:
                     raise TransientCaptchaError("Captcha polling timeout")
                 try:
                     sol = yield self.provider.poll(cid)

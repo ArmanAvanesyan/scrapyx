@@ -2,7 +2,9 @@
 
 import logging
 import re
-from typing import List, Pattern, Any
+from re import Pattern
+from typing import Any
+
 from scrapy import signals
 from scrapy.crawler import Crawler
 from scrapy.exceptions import NotConfigured
@@ -28,7 +30,7 @@ class LogRedactorExtension:
         self.settings = crawler.settings
 
         # Default patterns for common secrets
-        self.patterns: List[Pattern] = []
+        self.patterns: list[Pattern] = []
 
         # API keys
         api_key_pattern = r"(?i)(api[_-]?key|apikey)\s*[:=]\s*([a-zA-Z0-9_-]{16,})"
@@ -47,8 +49,8 @@ class LogRedactorExtension:
         for pattern_str in custom_patterns:
             try:
                 self.patterns.append(re.compile(pattern_str))
-            except re.error as e:
-                logger.warning(f"Invalid redaction pattern: {pattern_str} - {e}")
+            except re.error:
+                logger.warning("Invalid redaction pattern ignored")
 
         # Redaction placeholder
         self.redaction_text = self.settings.get("SCRAPYX_REDACTION_TEXT", "[REDACTED]")
@@ -90,14 +92,20 @@ class LogRedactorExtension:
         """Redact sensitive data from text."""
         result = text
         for pattern in self.patterns:
-            result = pattern.sub(f"\\1=[{self.redaction_text}]", result)
+            result = pattern.sub(
+                lambda match: (
+                    (match.group(1) + "=" if match.re.groups else "")
+                    + self.redaction_text
+                ),
+                result,
+            )
         return result
 
 
 class _RedactionFilter(logging.Filter):
     """Log filter for redacting sensitive data."""
 
-    def __init__(self, patterns: List[Pattern], redaction_text: str) -> None:
+    def __init__(self, patterns: list[Pattern], redaction_text: str) -> None:
         super().__init__()
         self.patterns = patterns
         self.redaction_text = redaction_text
@@ -108,15 +116,17 @@ class _RedactionFilter(logging.Filter):
         if hasattr(record, "msg") and isinstance(record.msg, str):
             record.msg = self._redact_text(record.msg)
 
-        # Redact in args
-        if hasattr(record, "args") and record.args:
-            new_args = []
-            for arg in record.args:
-                if isinstance(arg, str):
-                    new_args.append(self._redact_text(arg))
-                else:
-                    new_args.append(arg)
-            record.args = tuple(new_args)
+        # Preserve mapping-style logging format arguments.
+        if isinstance(record.args, dict):
+            record.args = {
+                key: self._redact_text(value) if isinstance(value, str) else value
+                for key, value in record.args.items()
+            }
+        elif record.args:
+            record.args = tuple(
+                self._redact_text(arg) if isinstance(arg, str) else arg
+                for arg in record.args
+            )
 
         return True
 
@@ -124,5 +134,11 @@ class _RedactionFilter(logging.Filter):
         """Redact sensitive data from text."""
         result = text
         for pattern in self.patterns:
-            result = pattern.sub(f"\\1=[{self.redaction_text}]", result)
+            result = pattern.sub(
+                lambda match: (
+                    (match.group(1) + "=" if match.re.groups else "")
+                    + self.redaction_text
+                ),
+                result,
+            )
         return result

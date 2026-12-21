@@ -17,9 +17,9 @@ __all__ = [
     "ApiRequestMiddleware",
     "AsyncCaptchaMiddleware",
     "CurlCffiMiddleware",
-    "WebhookCaptchaMiddleware",
     "DebugRequestMiddleware",
     "ProxyRotationMiddleware",
     "SessionMiddleware",
     "SmartRetryMiddleware",
+    "WebhookCaptchaMiddleware",
 ]
