@@ -404,3 +404,7 @@ solution. `CAPTCHA_WEBHOOK_DB_PATH` overrides the existing SQLite path. Database
 initialization errors disable the misconfigured middleware explicitly, and read
 errors raise a captcha error. A transaction consumes each stored token once,
 including concurrent connections.
+
+## License
+
+MIT. See the LICENSE file included with this distribution.

@@ -6,9 +6,12 @@ import argparse
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import venv
+from email.parser import BytesParser
 from pathlib import Path
+from zipfile import ZipFile
 
 from check_version_tag import get_version_from_pyproject
 
@@ -17,6 +20,36 @@ PACKAGES = {
     "scrapyx_mw": "scrapyx-mw",
     "scrapyx": "scrapyx-pkgs",
 }
+
+
+def check_license(wheel: Path, sdist: Path) -> None:
+    expected = (Path(__file__).resolve().parents[1] / "LICENSE").read_bytes()
+    with ZipFile(wheel) as archive:
+        info = next(n for n in archive.namelist() if n.endswith(".dist-info/METADATA"))
+        metadata = archive.read(info)
+        notice = archive.read(info.removesuffix("METADATA") + "licenses/LICENSE")
+    root = sdist.name.removesuffix(".tar.gz")
+    with tarfile.open(sdist, "r:gz") as source:
+
+        def read_member(name: str) -> bytes:
+            stream = source.extractfile(f"{root}/{name}")
+            if stream is None:
+                raise ValueError(f"Missing {name} in {sdist}")
+            with stream:
+                return stream.read()
+
+        source_metadata = read_member("PKG-INFO")
+        if read_member("LICENSE") != expected:
+            raise ValueError(f"License differs from repository in {sdist}")
+    if notice != expected:
+        raise ValueError(f"License differs from repository in {wheel}")
+    for artifact, raw in ((wheel, metadata), (sdist, source_metadata)):
+        headers = BytesParser().parsebytes(raw, headersonly=True)
+        if (
+            headers["License-Expression"] != "MIT"
+            or headers["License-File"] != "LICENSE"
+        ):
+            raise ValueError(f"Incorrect license metadata in {artifact}")
 
 
 def verify(directory: Path) -> None:
@@ -34,6 +67,8 @@ def verify(directory: Path) -> None:
         wheel = next(
             p for p in wheels if p.name.startswith(distribution.replace("-", "_") + "-")
         )
+        stem = distribution.replace("-", "_")
+        check_license(wheel, wheel.parent / f"{stem}-{expected}.tar.gz")
         with tempfile.TemporaryDirectory(prefix="scrapyx-artifact-") as tmp:
             environment = Path(tmp)
             uv = shutil.which("uv")
